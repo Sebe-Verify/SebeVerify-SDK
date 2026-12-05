@@ -4,75 +4,59 @@ import { useState } from "react"
 import { CameraCapture } from "./camera-capture"
 import { useVerificationStore } from "@/lib/verification-store"
 
+/**
+ * CameraCapture calls onCapture twice: first with the fresh photo (we show it for review),
+ * then again with the same photo when the user taps "Use this photo".
+ */
 export function IdFrontCapture() {
-  const { documentType, setFrontImage, setStep } = useVerificationStore()
+  const documentType = useVerificationStore((s) => s.documentType)
+  const setFrontImage = useVerificationStore((s) => s.setFrontImage)
+  const setStep = useVerificationStore((s) => s.setStep)
   const [capturedImage, setCapturedImage] = useState<string | null>(null)
-
-  const documentLabels = {
-    passport: 'Passport Photo Page',
-    national_id: 'ID Card Front',
-  }
+  const isPassport = documentType === "passport"
 
   const handleCapture = (imageData: string) => {
     if (capturedImage) {
-      // User confirmed the image
       setFrontImage(imageData)
-      if (documentType === 'passport') {
-        setStep('review')
-      } else {
-        setStep('id-back')
-      }
+      setStep(isPassport ? "review" : "id-back")
     } else {
-      // First capture, show preview
       setCapturedImage(imageData)
     }
   }
 
-  const handleRetake = () => {
-    setCapturedImage(null)
-  }
-
   return (
     <CameraCapture
-      title={`Capture ${documentLabels[documentType || 'national_id']}`}
-      instructions="Position your ID card inside the frame"
+      title={isPassport ? "Passport photo page" : "Front of your ID card"}
+      instructions={isPassport ? "Open your passport to the page with your photo." : "Place the side with your photo inside the frame."}
       onCapture={handleCapture}
-      onRetake={handleRetake}
+      onRetake={() => setCapturedImage(null)}
       capturedImage={capturedImage}
       overlayType="document"
-      documentAspectRatio={documentType === 'passport' ? 0.704 : 1.6}
+      documentAspectRatio={isPassport ? 0.704 : 1.6}
     />
   )
 }
 
 export function IdBackCapture() {
-  const { documentType, setBackImage, setStep } = useVerificationStore()
+  const setBackImage = useVerificationStore((s) => s.setBackImage)
+  const setStep = useVerificationStore((s) => s.setStep)
   const [capturedImage, setCapturedImage] = useState<string | null>(null)
-
-  const documentLabels = {
-    passport: 'Passport',
-    national_id: 'ID Card Back',
-  }
 
   const handleCapture = (imageData: string) => {
     if (capturedImage) {
       setBackImage(imageData)
-      setStep('review')
+      setStep("review")
     } else {
       setCapturedImage(imageData)
     }
   }
 
-  const handleRetake = () => {
-    setCapturedImage(null)
-  }
-
   return (
     <CameraCapture
-      title={`Capture ${documentLabels[documentType || 'national_id']}`}
-      instructions="Now capture the back of your document. Make sure the barcode or MRZ is clearly visible."
+      title="Back of your ID card"
+      instructions="Turn your card over. Make sure any barcode is fully visible."
       onCapture={handleCapture}
-      onRetake={handleRetake}
+      onRetake={() => setCapturedImage(null)}
       capturedImage={capturedImage}
       overlayType="document"
     />

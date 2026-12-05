@@ -1,87 +1,76 @@
 "use client"
 
-import { AlertCircle, RotateCcw, RefreshCw } from "lucide-react"
+import { AlertTriangle, RefreshCw, WifiOff } from "lucide-react"
 import { useVerificationStore } from "@/lib/verification-store"
+
+const TIPS = [
+  "Move to a place with a stronger signal or Wi‑Fi",
+  "Start over and retake any blurry photos",
+  "Make sure your document is valid and not expired",
+]
 
 interface ErrorScreenProps {
   onClose?: () => void
 }
 
-const troubleshootingTips = [
-  "Ensure your document is valid and not expired",
-  "Use good lighting when taking photos",
-  "Make sure your face is clearly visible",
-  "Keep the camera steady to avoid blur",
-]
-
 export function ErrorScreen({ onClose }: ErrorScreenProps) {
-  const { errorMessage, errorDebug, retrySubmission, resetFlow } = useVerificationStore()
+  const errorMessage = useVerificationStore((s) => s.errorMessage)
+  const errorDebug = useVerificationStore((s) => s.errorDebug)
+  const retrySubmission = useVerificationStore((s) => s.retrySubmission)
+  const resetFlow = useVerificationStore((s) => s.resetFlow)
+
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false
 
   return (
-    <div className="flex flex-col flex-1 items-center justify-center px-6 py-10">
-      {/* Icon */}
-      <div className="mb-6 animate-in zoom-in duration-300">
-        <div className="flex h-22 w-22 items-center justify-center rounded-full bg-(--sv-error)/10">
-          <AlertCircle size={44} color="var(--sv-error)" strokeWidth={1.75} />
+    <div className="flex flex-1 flex-col">
+      <div className="flex flex-1 flex-col items-center justify-center px-6 py-8 text-center">
+        <span className="sv-status-mark sv-pop-in mb-6" data-tone="error" aria-hidden>
+          {offline ? <WifiOff size={28} strokeWidth={2} /> : <AlertTriangle size={28} strokeWidth={2} />}
+        </span>
+
+        <h1 className="sv-h1 mb-2">{offline ? "You're offline" : "We couldn't submit your verification"}</h1>
+        <p className="sv-lede mb-7 max-w-sm" role="alert">
+          {offline
+            ? "Check your internet connection, then try again. Your photos are still on this device."
+            : errorMessage || "Something went wrong on our side. Your photos are still on this device, so you can try again."}
+        </p>
+
+        <div className="sv-card w-full max-w-sm p-4 text-left">
+          <p className="mb-2 text-[13px] font-semibold">If it keeps happening</p>
+          <ul className="space-y-2 text-[13.5px] leading-snug text-(--sv-ink-2)">
+            {TIPS.map((tip) => (
+              <li key={tip} className="flex gap-2.5">
+                <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-(--sv-ink-3)" aria-hidden />
+                {tip}
+              </li>
+            ))}
+          </ul>
         </div>
+
+        {errorDebug && (
+          <details className="mt-4 w-full max-w-sm text-left">
+            <summary className="cursor-pointer select-none text-[12px] text-(--sv-ink-3)">Technical details</summary>
+            <pre className="mt-2 max-h-48 overflow-auto rounded-lg border border-(--sv-hairline) bg-(--sv-paper-2) p-3 text-[11px] whitespace-pre-wrap break-all">
+              {errorDebug}
+            </pre>
+          </details>
+        )}
       </div>
 
-      <h1 className="sv-h2 mb-2 text-center">Verification failed</h1>
-      <p className="sv-lede mb-6 max-w-sm text-center">
-        {errorMessage || "We couldn't verify your identity. Please try again."}
-      </p>
-
-      {/* Tips */}
-      <div className="mb-8 w-full max-w-sm rounded-(--sv-radius-md) border border-(--sv-hairline) bg-(--sv-card) overflow-hidden shadow-(--sv-shadow-card)">
-        {troubleshootingTips.map((tip) => (
-          <div key={tip} className="flex items-start gap-3 px-4 py-3 border-b border-(--sv-hairline-2) last:border-b-0">
-            <span className="text-(--sv-brand) text-base leading-snug shrink-0">•</span>
-            <span className="text-[13.5px] text-(--sv-ink-3) leading-snug">{tip}</span>
-          </div>
-        ))}
-      </div>
-
-      {/* Actions */}
-      <div className="flex w-full max-w-sm flex-col gap-3">
-        <button
-          type="button"
-          onClick={retrySubmission}
-          className="sv-cta sv-cta-primary"
-        >
-          <RefreshCw size={18} />
-          Retry submission
+      <div className="sv-actions">
+        <button type="button" onClick={retrySubmission} className="sv-btn sv-btn-primary">
+          <RefreshCw size={17} aria-hidden />
+          Try again
         </button>
-
-        <button
-          type="button"
-          onClick={resetFlow}
-          className="sv-cta sv-cta-ghost"
-        >
-          <RotateCcw size={16} />
+        <button type="button" onClick={resetFlow} className="sv-btn sv-btn-secondary">
           Start over
         </button>
-
         {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            className="sv-cta sv-cta-text"
-          >
+          <button type="button" onClick={onClose} className="sv-btn sv-btn-ghost">
             Cancel verification
           </button>
         )}
       </div>
-
-      {errorDebug && (
-        <details className="mt-6 w-full max-w-sm">
-          <summary className="cursor-pointer select-none text-xs text-(--sv-ink-4)">
-            Show debug info
-          </summary>
-          <pre className="mt-2 max-h-48 overflow-auto rounded-lg border border-(--sv-hairline) bg-(--sv-paper-2) p-3 text-left text-xs whitespace-pre-wrap break-all">
-            {errorDebug}
-          </pre>
-        </details>
-      )}
     </div>
   )
 }

@@ -1,8 +1,7 @@
 "use client"
 
 import { useRef, useState, useCallback, useEffect, type ReactNode } from "react"
-import { RotateCcw, Zap, RefreshCw, Check } from "lucide-react"
-import { cn } from "@/lib/utils"
+import { Check, CameraOff, RotateCcw, SwitchCamera, Zap, ZapOff } from "lucide-react"
 import { useDocumentDetection } from "@/hooks/useDocumentDetection"
 
 let activeGlobalStream: MediaStream | null = null
@@ -14,18 +13,23 @@ const killGlobalStream = () => {
   }
 }
 
+/** Once the document is stably detected, wait this long (shown as a ring on the shutter) then capture. */
+const AUTO_CAPTURE_MS = 900
+/** If detection never succeeds, let the user take the photo by hand after this long. */
+const MANUAL_FALLBACK_MS = 8000
+
 interface CameraCaptureProps {
   onCapture: (imageData: string) => void
   onRetake?: () => void
   capturedImage?: string | null
+  /** Heading above the viewfinder, e.g. "Front of your ID card" */
   title: string
+  /** One-line instruction under the heading */
   instructions: ReactNode
   overlayType?: "document" | "selfie"
   documentAspectRatio?: number
   videoRef?: React.RefObject<HTMLVideoElement | null>
   hideControls?: boolean
-  isFaceDetected?: boolean
-  isFaceTooClose?: boolean
 }
 
 export function CameraCapture({
@@ -38,8 +42,6 @@ export function CameraCapture({
   documentAspectRatio = 1.6,
   videoRef: externalVideoRef,
   hideControls = false,
-  isFaceDetected = false,
-  isFaceTooClose = false,
 }: CameraCaptureProps) {
   const internalVideoRef = useRef<HTMLVideoElement>(null)
   const videoRef = externalVideoRef || internalVideoRef
@@ -53,6 +55,8 @@ export function CameraCapture({
   )
   const [torchSupported, setTorchSupported] = useState(false)
   const [torchOn, setTorchOn] = useState(false)
+  const [manualAllowed, setManualAllowed] = useState(false)
+  const [flashKey, setFlashKey] = useState(0)
 
   const detectionEnabled = overlayType === "document" && !capturedImage && isReady
   const { isDocumentDetected, lightingIssue } = useDocumentDetection({
@@ -95,11 +99,11 @@ export function CameraCapture({
       setError(null)
 
       if (typeof window !== "undefined" && !window.isSecureContext && window.location.hostname !== "localhost") {
-        setError("Camera needs HTTPS. Open the app URL over HTTPS or use localhost.")
+        setError("The camera only works on a secure (https) page. Open this link over https and try again.")
         return
       }
       if (!navigator.mediaDevices?.getUserMedia) {
-        setError("Camera is not available in this browser. Try Safari or Chrome with HTTPS.")
+        setError("This browser can't use the camera. Open the link in Safari or Chrome.")
         return
       }
 
@@ -144,13 +148,13 @@ export function CameraCapture({
     } catch (err) {
       const e = err instanceof Error ? err : new Error(String(err))
       if (e.name === "AbortError" || e.message.includes("Timeout")) {
-        setError("Camera took too long to start. Close other apps using the camera and try again.")
+        setError("The camera took too long to start. Close other apps that use the camera, then try again.")
       } else if (e.name === "NotAllowedError") {
-        setError("Camera access was denied. Enable camera in your browser settings and try again.")
+        setError("Camera access is blocked. Allow camera access for this site in your browser settings, then try again.")
       } else if (e.name === "NotFoundError") {
-        setError("No camera found on this device.")
+        setError("We couldn't find a camera on this device.")
       } else {
-        setError(`Cannot access camera (${e.name}). Check permissions and try again.`)
+        setError(`We couldn't start the camera (${e.name}). Check your camera permissions and try again.`)
       }
     } finally {
       isRequestingRef.current = false
@@ -209,6 +213,9 @@ export function CameraCapture({
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
       onCapture(canvas.toDataURL("image/jpeg", 0.7))
     }
+    // Shutter feedback: white flash + short haptic tick
+    setFlashKey(k => k + 1)
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") navigator.vibrate(30)
     stopCamera()
   }, [overlayType, onCapture, stopCamera, documentAspectRatio])
 
@@ -222,206 +229,181 @@ export function CameraCapture({
     setFacingMode(next); void startCamera(next)
   }
 
-  const canCapture = isReady && (overlayType === "document" ? isDocumentDetected : true)
+  // Manual fallback: never leave someone stuck if detection can't lock on to their document.
+  useEffect(() => {
+    if (!isReady || capturedImage) { setManualAllowed(false); return }
+    const t = setTimeout(() => setManualAllowed(true), MANUAL_FALLBACK_MS)
+    return () => clearTimeout(t)
+  }, [isReady, capturedImage])
+
+  // Auto-capture once the document has been stable in the frame for AUTO_CAPTURE_MS.
+  const captureRef = useRef(captureImage)
+  captureRef.current = captureImage
+  const armed = overlayType === "document" && isReady && isDocumentDetected && !capturedImage
+  useEffect(() => {
+    if (!armed) return
+    const t = setTimeout(() => captureRef.current(), AUTO_CAPTURE_MS)
+    return () => clearTimeout(t)
+  }, [armed])
+
+  const canCapture = isReady && (overlayType === "document" ? isDocumentDetected || manualAllowed : true)
 
   // ── Error state ────────────────────────────────────────────────────────────
   if (error) {
     return (
-      <div className="flex flex-col flex-1 bg-(--sv-paper) px-5 py-8 items-center justify-center">
-        <div className="mb-4 w-16 h-16 rounded-2xl bg-(--sv-brand-soft) flex items-center justify-center">
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--sv-brand)" strokeWidth="1.5">
-            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
-            <circle cx="12" cy="13" r="4"/>
-          </svg>
+      <div className="flex flex-1 flex-col items-center justify-center px-8 py-10 text-center">
+        <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full border border-white/25">
+          <CameraOff size={26} strokeWidth={1.75} aria-hidden />
         </div>
-        <h2 className="text-lg font-bold text-(--sv-ink) mb-2 text-center">Camera access required</h2>
-        <p className="text-sm text-(--sv-ink-3) text-center mb-6 max-w-xs">{error}</p>
-        <button type="button" onClick={() => void startCamera()} className="w-full max-w-xs h-14 rounded-2xl bg-(--sv-brand) text-white font-semibold flex items-center justify-center gap-2">
-          <RotateCcw size={16} /> Retry
+        <h1 className="sv-h2 mb-2">We can&apos;t use your camera</h1>
+        <p className="sv-lede mb-8 max-w-xs" role="alert">{error}</p>
+        <button type="button" onClick={() => void startCamera()} className="sv-btn sv-btn-light max-w-xs">
+          <RotateCcw size={17} aria-hidden /> Try again
         </button>
       </div>
     )
   }
 
-  // ── Selfie mode ────────────────────────────────────────────────────────────
-  if (overlayType === "selfie") {
-    return (
-      <div className="flex flex-col flex-1 bg-(--sv-paper) px-4 py-4">
-        <p className="text-sm text-(--sv-ink-3) mb-3 text-center">{instructions}</p>
-        <div className="flex flex-1 flex-col items-center justify-center">
-          <div
-            ref={videoContainerRef}
-            className="relative aspect-square w-full max-w-md overflow-hidden rounded-full bg-black"
-          >
-            {capturedImage ? (
-              <img src={capturedImage} alt="Captured" className="absolute inset-0 h-full w-full object-cover" />
-            ) : (
-              <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 h-full w-full object-cover scale-x-[-1]" />
-            )}
-            {/* Ring overlay */}
-            <div className={cn(
-              "absolute inset-0 rounded-full border-[3px] transition-all duration-500",
-              isFaceDetected
-                ? "border-(--sv-success) shadow-[0_0_0_4px_rgba(34,197,94,0.2)]"
-                : isFaceTooClose
-                ? "border-(--sv-warning) animate-pulse"
-                : "border-white/50 border-dashed"
-            )} />
-          </div>
-        </div>
-        <canvas ref={canvasRef} className="hidden" />
-      </div>
-    )
-  }
+  // ── Guidance copy ──────────────────────────────────────────────────────────
+  const guide: { text: string; tone: "neutral" | "success" | "warning" } = !isReady
+    ? { text: "Starting camera…", tone: "neutral" }
+    : isDocumentDetected
+    ? { text: "Hold still…", tone: "success" }
+    : lightingIssue === "too_dark"
+    ? { text: "Move to a brighter spot", tone: "warning" }
+    : { text: "Fit the document inside the frame", tone: "neutral" }
 
-  // ── Document capture mode (screens 4 & 5) ─────────────────────────────────
+  const guideState = isDocumentDetected ? "detected" : lightingIssue === "too_dark" ? "warning" : "idle"
+  const isPortraitDoc = documentAspectRatio < 1
+
   return (
-    <div className="flex flex-col flex-1 bg-(--sv-paper)">
-      {/* Instructions above camera */}
-      <div className="px-5 pt-3 pb-2">
-        <p className="text-[13px] text-(--sv-ink-3) text-center">{instructions}</p>
+    <div className="flex flex-1 flex-col">
+      {/* Heading */}
+      <div className="px-6 pt-2 pb-5 text-center">
+        <h1 className="sv-h2 mb-1.5">{capturedImage ? "Is your photo clear?" : title}</h1>
+        <p className="sv-lede text-[14px]">
+          {capturedImage ? "Check that all the details are sharp and readable." : instructions}
+        </p>
       </div>
 
-      {/* Camera viewport */}
-      <div className="flex flex-1 flex-col items-center justify-center px-4">
+      {/* Viewfinder — its box keeps the document's aspect ratio, which the detection
+          and crop maths depend on. Do not change its shape without updating both. */}
+      <div className="flex flex-1 flex-col items-center justify-center px-5">
         <div
           ref={videoContainerRef}
-          className="relative overflow-hidden rounded-2xl bg-black"
+          className="sv-viewfinder w-full"
           style={{
             aspectRatio: documentAspectRatio,
-            width: `min(100%, calc(48svh * ${documentAspectRatio}))`,
+            maxWidth: isPortraitDoc ? `calc(50svh * ${documentAspectRatio})` : `calc(56svh * ${documentAspectRatio})`,
+            ["--sv-doc-ratio" as string]: documentAspectRatio,
           }}
         >
           {capturedImage ? (
-            <img src={capturedImage} alt="Captured" className="absolute inset-0 h-full w-full object-contain" />
+            <img src={capturedImage} alt="Your captured document" className="absolute inset-0 h-full w-full object-contain" />
           ) : (
             <>
-              <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 h-full w-full object-cover" />
-
-              {/* Document guide frame */}
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <div
-                  className={cn(
-                    "relative rounded-xl border-2 transition-all duration-300",
-                    documentAspectRatio >= 1 ? "w-[88%]" : "h-[88%]",
-                    isDocumentDetected ? "border-(--sv-success)" : "border-white/70"
-                  )}
-                  style={{ aspectRatio: documentAspectRatio }}
-                >
-                  {/* Corner accents */}
-                  {[
-                    "top-0 left-0 border-t-[3px] border-l-[3px] rounded-tl-lg",
-                    "top-0 right-0 border-t-[3px] border-r-[3px] rounded-tr-lg",
-                    "bottom-0 left-0 border-b-[3px] border-l-[3px] rounded-bl-lg",
-                    "bottom-0 right-0 border-b-[3px] border-r-[3px] rounded-br-lg",
-                  ].map((cls, i) => (
-                    <div
-                      key={i}
-                      className={cn(
-                        "absolute w-6 h-6 border-transparent transition-colors duration-300",
-                        cls,
-                        isDocumentDetected ? "border-(--sv-success)" : "border-white"
-                      )}
-                    />
-                  ))}
-
-                  {/* Status pill */}
-                  <div className="absolute bottom-3 left-1/2 -translate-x-1/2">
-                    <div className={cn(
-                      "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold transition-all duration-300 whitespace-nowrap",
-                      isDocumentDetected
-                        ? "bg-(--sv-success) text-white"
-                        : lightingIssue === "too_dark"
-                        ? "bg-(--sv-warning) text-white"
-                        : "bg-black/50 text-white/80 backdrop-blur-sm"
-                    )}>
-                      {isDocumentDetected && (
-                        <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                          <path d="M2 6l3 3 5-5" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
-                        </svg>
-                      )}
-                      {isDocumentDetected
-                        ? "Document detected"
-                        : lightingIssue === "too_dark"
-                        ? "Move to a brighter area"
-                        : "Position document in frame"}
-                    </div>
-                  </div>
-                </div>
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                aria-hidden
+                className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${isReady ? "opacity-100" : "opacity-0"}`}
+              />
+              <div className="sv-guide" data-state={guideState} aria-hidden>
+                <span className="sv-guide-corner tl" />
+                <span className="sv-guide-corner tr" />
+                <span className="sv-guide-corner bl" />
+                <span className="sv-guide-corner br" />
+                {isReady && !isDocumentDetected && <span className="sv-guide-scan" />}
               </div>
             </>
+          )}
+          {flashKey > 0 && <div key={flashKey} className="sv-flash" aria-hidden />}
+        </div>
+
+        {/* Live guidance — announced to screen readers as it changes */}
+        <div className="mt-5 flex min-h-10 items-center justify-center">
+          {capturedImage ? (
+            <ul className="flex flex-wrap justify-center gap-2 text-[13px] text-(--sv-cam-text-2)" aria-label="Check that">
+              {["Corners visible", "Text readable", "No glare"].map((c) => (
+                <li key={c} className="inline-flex items-center gap-2 rounded-full bg-white/8 px-3 py-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-white/60" aria-hidden />
+                  {c}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="sv-cam-pill" data-tone={guide.tone} role="status" aria-live="polite">
+              {guide.tone === "success" && <Check size={15} strokeWidth={3} aria-hidden />}
+              {guide.text}
+            </div>
           )}
         </div>
       </div>
 
       <canvas ref={canvasRef} className="hidden" />
 
-      {/* Bottom bar */}
+      {/* Controls */}
       {!hideControls && (
-        <div className="px-5 pb-4 pt-4">
+        <div className="px-6 pt-5 pb-[max(20px,env(safe-area-inset-bottom))]">
           {capturedImage ? (
-            <div className="flex gap-3">
+            <div className="flex flex-col gap-2.5">
+              <button type="button" onClick={() => onCapture(capturedImage)} className="sv-btn sv-btn-light">
+                <Check size={18} strokeWidth={2.6} aria-hidden /> Use this photo
+              </button>
               <button
                 type="button"
                 onClick={() => { onRetake?.(); void startCamera() }}
-                className="flex-1 h-14 rounded-2xl border-2 border-(--sv-hairline) bg-(--sv-card) text-(--sv-ink) font-semibold flex items-center justify-center gap-2 text-[14px]"
+                className="sv-btn sv-btn-glass"
               >
-                <RotateCcw size={16} /> Retake
-              </button>
-              <button
-                type="button"
-                onClick={() => onCapture(capturedImage)}
-                className="flex-1 h-14 rounded-2xl bg-(--sv-brand) text-white font-semibold flex items-center justify-center gap-2 text-[14px]"
-              >
-                <Check size={16} /> Use Photo
+                <RotateCcw size={17} aria-hidden /> Retake
               </button>
             </div>
           ) : (
-            <div className="flex items-center gap-3">
-              {/* Flash / torch — only enabled when the active track exposes the torch capability */}
-              <button
-                type="button"
-                onClick={() => void toggleTorch()}
-                disabled={!torchSupported}
-                className={cn(
-                  "w-12 h-12 rounded-2xl border flex items-center justify-center touch-manipulation transition-colors",
-                  torchOn
-                    ? "border-(--sv-brand) bg-(--sv-brand) text-white"
-                    : torchSupported
-                    ? "border-(--sv-hairline) bg-(--sv-card) text-(--sv-ink)"
-                    : "border-(--sv-hairline) bg-(--sv-card) text-(--sv-ink-4) opacity-50 cursor-not-allowed"
-                )}
-                aria-label={torchOn ? "Turn off flash" : "Turn on flash"}
-                aria-pressed={torchOn}
-              >
-                <Zap size={18} fill={torchOn ? "currentColor" : "none"} />
-              </button>
+            <>
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => void toggleTorch()}
+                  disabled={!torchSupported}
+                  className="sv-round-btn"
+                  aria-label={torchOn ? "Turn off flashlight" : "Turn on flashlight"}
+                  aria-pressed={torchOn}
+                >
+                  {torchOn ? <Zap size={20} fill="currentColor" /> : <ZapOff size={20} />}
+                </button>
 
-              {/* Center status pill / tap to capture */}
-              <button
-                type="button"
-                onClick={captureImage}
-                disabled={!canCapture}
-                className={cn(
-                  "flex-1 h-12 rounded-2xl flex items-center justify-center text-[13px] font-semibold transition-all touch-manipulation",
-                  canCapture
-                    ? "bg-(--sv-brand) text-white shadow-[0_4px_12px_rgba(44,91,255,0.3)]"
-                    : "border border-(--sv-hairline) bg-(--sv-card) text-(--sv-ink-4)"
-                )}
-              >
-                {!isReady ? "Starting…" : isDocumentDetected ? "Tap to capture" : "Detecting…"}
-              </button>
+                <button
+                  type="button"
+                  onClick={captureImage}
+                  disabled={!canCapture}
+                  className="sv-shutter"
+                  aria-label="Take photo"
+                >
+                  <svg className="sv-shutter-ring" viewBox="0 0 80 80" aria-hidden>
+                    <circle cx="40" cy="40" r="37" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="4" />
+                    {armed && (
+                      <circle
+                        cx="40" cy="40" r="37" fill="none" stroke="#4ADE80" strokeWidth="4" strokeLinecap="round"
+                        pathLength={100} transform="rotate(-90 40 40)"
+                        className="sv-shutter-arc" style={{ animationDuration: `${AUTO_CAPTURE_MS}ms` }}
+                      />
+                    )}
+                  </svg>
+                  <span className="sv-shutter-core" />
+                </button>
 
-              {/* Flip camera */}
-              <button
-                type="button"
-                onClick={toggleCamera}
-                className="w-12 h-12 rounded-2xl border border-(--sv-hairline) bg-(--sv-card) flex items-center justify-center text-(--sv-ink-3) touch-manipulation"
-                aria-label="Flip camera"
-              >
-                <RefreshCw size={18} />
-              </button>
-            </div>
+                <button type="button" onClick={toggleCamera} className="sv-round-btn" aria-label="Switch camera">
+                  <SwitchCamera size={20} />
+                </button>
+              </div>
+              <p className="mt-4 min-h-9 text-center text-[12.5px] leading-snug text-(--sv-cam-text-2)">
+                {manualAllowed && !isDocumentDetected
+                  ? "Having trouble? Line up the document and tap the button to take the photo yourself."
+                  : "Hold steady. We'll take the photo automatically."}
+              </p>
+            </>
           )}
         </div>
       )}

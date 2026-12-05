@@ -65,6 +65,60 @@ function generateUuid(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+type ModalElement = HTMLDivElement & { __cleanup?: () => void };
+
+const STYLE_ID = "svsdk-styles";
+
+const svg = (body: string, size = 20, stroke = 2) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+
+const ICON_X = svg('<path d="M18 6 6 18M6 6l12 12"/>', 18);
+const ICON_SHIELD = svg('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>', 26, 1.75);
+const ICON_ID = svg('<rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M5 16c.6-1.4 1.7-2 3-2s2.4.6 3 2M14 10h5M14 13h3"/>', 19, 1.75);
+const ICON_FACE = svg('<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/>', 19, 1.75);
+const ICON_ARROW = svg('<path d="M5 12h14M12 5l7 7-7 7"/>', 18, 2.4);
+const ICON_LOCK = svg('<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>', 12, 2);
+
+/**
+ * Scoped styles for the modal. Every selector is prefixed with .svsdk- so nothing leaks
+ * into the merchant's page, and the host page's CSS is reset inside the dialog.
+ * Uses the system font stack: no request to an external font service.
+ */
+function injectModalStyles(): void {
+  if (document.getElementById(STYLE_ID)) return;
+  const style = document.createElement("style");
+  style.id = STYLE_ID;
+  style.textContent = `
+.svsdk-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(14,19,34,.5);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:svsdk-fade .2s ease-out both}
+.svsdk-dialog,.svsdk-dialog *{box-sizing:border-box;margin:0;padding:0;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;letter-spacing:normal;text-transform:none;line-height:normal}
+.svsdk-dialog{position:relative;width:100%;max-width:400px;max-height:calc(100vh - 32px);overflow:auto;padding:32px 28px 20px;border-radius:24px;background:#fff;color:#0E1322;text-align:center;box-shadow:0 1px 2px rgba(14,19,34,.06),0 24px 48px -16px rgba(14,19,34,.35);animation:svsdk-in .28s cubic-bezier(.2,.8,.2,1) both}
+.svsdk-close{position:absolute;top:14px;right:14px;display:flex;align-items:center;justify-content:center;width:36px;height:36px;border:none;border-radius:50%;background:transparent;color:#636878;cursor:pointer;transition:background .15s,color .15s}
+.svsdk-close:hover{background:#EFEEEA;color:#0E1322}
+.svsdk-badge{display:flex;align-items:center;justify-content:center;width:56px;height:56px;margin:0 auto 18px;border-radius:16px;background:#fff;border:1px solid #E4E3DD;box-shadow:0 1px 0 rgba(14,19,34,.05),inset 0 -1px 0 rgba(14,19,34,.04);color:#0E1322}
+.svsdk-title{font-size:22px;font-weight:650;letter-spacing:-.02em;line-height:1.2;margin-bottom:8px}
+.svsdk-desc{font-size:15px;line-height:1.5;color:#636878;margin-bottom:22px}
+.svsdk-list{list-style:none;text-align:left;border:1px solid #E4E3DD;border-radius:16px;margin-bottom:22px;overflow:hidden}
+.svsdk-list li{display:flex;align-items:center;gap:12px;padding:12px 14px}
+.svsdk-list li+li{border-top:1px solid #EDECE7}
+.svsdk-list strong{display:block;font-size:14.5px;font-weight:600;color:#0E1322}
+.svsdk-list small{display:block;margin-top:2px;font-size:13px;color:#636878}
+.svsdk-tile{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:38px;height:38px;border-radius:11px;background:#fff;border:1px solid #E4E3DD;box-shadow:0 1px 0 rgba(14,19,34,.05),inset 0 -1px 0 rgba(14,19,34,.04);color:#0E1322}
+.svsdk-cta{display:flex;align-items:center;justify-content:center;gap:8px;height:52px;border-radius:14px;background:#2C5BFF;color:#fff!important;text-decoration:none!important;font-size:16px;font-weight:600;box-shadow:0 1px 2px rgba(14,19,34,.14),inset 0 1px 0 rgba(255,255,255,.14);transition:background .15s,transform .12s}
+.svsdk-cta span{display:flex}
+.svsdk-cta:hover{background:#1A43E0}
+.svsdk-cta:active{transform:scale(.985)}
+.svsdk-secondary{display:block;width:100%;height:44px;margin-top:6px;border:none;border-radius:12px;background:transparent;color:#3F4456;font-size:15px;font-weight:500;cursor:pointer;transition:background .15s}
+.svsdk-secondary:hover{background:#F3F3F0}
+.svsdk-dialog :focus-visible{outline:2px solid #2C5BFF;outline-offset:2px}
+.svsdk-foot{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:14px;padding-top:14px;border-top:1px solid #EDECE7;font-size:12px;color:#636878}
+.svsdk-foot strong{font-weight:600}
+@keyframes svsdk-fade{from{opacity:0}to{opacity:1}}
+@keyframes svsdk-in{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.svsdk-overlay,.svsdk-dialog{animation:none}}
+`;
+  document.head.appendChild(style);
+}
+
 class SebeVerifySDK {
   private config: SebeVerifyConfig;
   private eventListeners: Map<EventType, EventCallback[]> = new Map();
@@ -125,161 +179,94 @@ class SebeVerifySDK {
   private createModal(verificationUrl: string): void {
     if (this.modalElement) return;
 
-    // Inject Geist font if not already on the page
-    if (!document.getElementById("sv-geist-font")) {
-      const link = document.createElement("link");
-      link.id = "sv-geist-font";
-      link.rel = "stylesheet";
-      link.href = "https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500&display=swap";
-      document.head.appendChild(link);
-    }
-
-    const font = "'Geist', ui-sans-serif, system-ui, -apple-system, sans-serif";
+    injectModalStyles();
 
     const overlay = document.createElement("div");
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-modal", "true");
-    overlay.setAttribute("aria-labelledby", "sebeverify-modal-title");
-    overlay.style.cssText = `
-      position: fixed; inset: 0; z-index: 9999;
-      display: flex; align-items: center; justify-content: center; padding: 16px;
-      background: rgba(14,19,34,0.5);
-      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-      font-family: ${font};
-      -webkit-font-smoothing: antialiased;
+    overlay.className = "svsdk-overlay";
+
+    const dialog = document.createElement("div");
+    dialog.className = "svsdk-dialog";
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-labelledby", "svsdk-title");
+    dialog.setAttribute("aria-describedby", "svsdk-desc");
+
+    dialog.innerHTML = `
+      <button type="button" class="svsdk-close" aria-label="Close">${ICON_X}</button>
+      <div class="svsdk-badge" aria-hidden="true">${ICON_SHIELD}</div>
+      <h2 id="svsdk-title" class="svsdk-title">Verify your identity</h2>
+      <p id="svsdk-desc" class="svsdk-desc">To continue, we need to confirm it's really you. It takes about 2 minutes.</p>
+      <ul class="svsdk-list" aria-label="What you'll need">
+        <li><span class="svsdk-tile" aria-hidden="true">${ICON_ID}</span><span><strong>Your ID document</strong><small>National ID card or passport</small></span></li>
+        <li><span class="svsdk-tile" aria-hidden="true">${ICON_FACE}</span><span><strong>A quick selfie</strong><small>To match you with your ID</small></span></li>
+      </ul>
+      <a class="svsdk-cta">Continue<span aria-hidden="true">${ICON_ARROW}</span></a>
+      <button type="button" class="svsdk-secondary">Not now</button>
+      <p class="svsdk-foot">${ICON_LOCK}<span>Secured by <strong>SebeVerify</strong></span></p>
     `;
 
-    const card = document.createElement("div");
-    card.style.cssText = `
-      background: #FAFAF6;
-      background-image: radial-gradient(ellipse 90% 50% at 50% -5%, rgba(44,91,255,0.07) 0%, transparent 70%);
-      border-radius: 26px;
-      padding: 32px 28px 28px;
-      width: 100%; max-width: 400px;
-      box-shadow: 0 1px 0 rgba(14,19,34,0.02), 0 24px 48px -12px rgba(14,19,34,0.22);
-      border: 1px solid #E7E6E0;
-      text-align: center;
-    `;
+    // Set the URL as a property, never via innerHTML, so it can't inject markup
+    const cta = dialog.querySelector<HTMLAnchorElement>(".svsdk-cta")!;
+    cta.href = verificationUrl;
+    const closeBtn = dialog.querySelector<HTMLButtonElement>(".svsdk-close")!;
+    const cancelBtn = dialog.querySelector<HTMLButtonElement>(".svsdk-secondary")!;
 
-    // Icon
-    const iconWrap = document.createElement("div");
-    iconWrap.style.cssText = `
-      width: 72px; height: 72px; border-radius: 50%;
-      background: #ECF0FF;
-      display: flex; align-items: center; justify-content: center;
-      margin: 0 auto 20px;
-    `;
-    iconWrap.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#2C5BFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`;
-
-    // Title
-    const title = document.createElement("h2");
-    title.id = "sebeverify-modal-title";
-    title.style.cssText = `
-      margin: 0 0 8px; padding: 0;
-      font-size: 22px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2;
-      color: #0E1322; font-family: ${font};
-    `;
-    title.textContent = "Identity Verification";
-
-    // Description
-    const description = document.createElement("p");
-    description.style.cssText = `
-      margin: 0 0 24px; padding: 0;
-      font-size: 14px; line-height: 1.55; color: #8B8F9C; font-family: ${font};
-    `;
-    description.textContent = "Verify your identity to continue. You'll need your ID document and a selfie — takes about 2 minutes.";
-
-    // Info strip
-    const infoStrip = document.createElement("div");
-    infoStrip.style.cssText = `
-      display: flex; align-items: center; gap: 8px;
-      background: #FFFFFF; border: 1px solid #E7E6E0; border-radius: 12px;
-      padding: 11px 14px; margin-bottom: 20px; text-align: left;
-      box-shadow: 0 1px 0 rgba(14,19,34,0.02), 0 4px 8px -4px rgba(14,19,34,0.08);
-    `;
-    infoStrip.innerHTML = `
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2C5BFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-      <span style="font-size:13px;color:#4B5063;font-family:${font};">ID document &amp; selfie · ~2 min</span>
-    `;
-
-    // CTA button
-    const startLink = document.createElement("a");
-    startLink.href = verificationUrl;
-    startLink.style.cssText = `
-      display: flex; align-items: center; justify-content: space-between;
-      height: 56px; padding: 0 20px; margin-bottom: 10px;
-      background: #2C5BFF; color: #fff; text-decoration: none;
-      border-radius: 18px; font-family: ${font};
-      font-size: 15px; font-weight: 600; letter-spacing: -0.01em;
-      box-shadow: 0 4px 16px rgba(44,91,255,0.3);
-      transition: background 0.15s;
-    `;
-    startLink.innerHTML = `
-      <span>Start Verification</span>
-      <span style="
-        display:flex;align-items:center;justify-content:center;
-        width:32px;height:32px;border-radius:12px;
-        background:rgba(255,255,255,0.2);flex-shrink:0;
-      ">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-      </span>
-    `;
-    startLink.addEventListener("mouseover", () => { startLink.style.background = "#0F36D9"; });
-    startLink.addEventListener("mouseout", () => { startLink.style.background = "#2C5BFF"; });
-
-    // Cancel button
-    const cancelBtn = document.createElement("button");
-    cancelBtn.type = "button";
-    cancelBtn.textContent = "Cancel";
-    cancelBtn.style.cssText = `
-      display: flex; align-items: center; justify-content: center;
-      width: 100%; height: 40px; margin-bottom: 20px;
-      background: transparent; border: none;
-      color: #8B8F9C; font-family: ${font};
-      font-size: 13px; font-weight: 500; cursor: pointer;
-      transition: color 0.15s;
-    `;
-    cancelBtn.addEventListener("mouseover", () => { cancelBtn.style.color = "#4B5063"; });
-    cancelBtn.addEventListener("mouseout", () => { cancelBtn.style.color = "#8B8F9C"; });
-
-    // Footer divider + trust line
-    const footer = document.createElement("div");
-    footer.style.cssText = `
-      padding-top: 16px; border-top: 1px solid #E7E6E0;
-      display: flex; align-items: center; justify-content: center; gap: 6px;
-    `;
-    footer.innerHTML = `
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#C2C5CE" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-      <span style="font-size:11px;color:#C2C5CE;font-family:'Geist Mono',ui-monospace,monospace;font-weight:500;letter-spacing:0.04em;text-transform:uppercase;">Secured by SebeVerify</span>
-    `;
-
-    card.append(iconWrap, title, description, infoStrip, startLink, cancelBtn, footer);
-    overlay.appendChild(card);
+    overlay.appendChild(dialog);
 
     const close = () => {
       this.closeModal();
       this.emit("cancelled");
     };
 
+    closeBtn.addEventListener("click", close);
     cancelBtn.addEventListener("click", close);
     overlay.addEventListener("click", (e) => {
       if (e.target === overlay) close();
     });
+
+    const focusables = () =>
+      Array.from(dialog.querySelectorAll<HTMLElement>("a[href], button:not([disabled])"));
     const onKeydown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close();
+        return;
+      }
+      // Keep keyboard focus inside the dialog
+      if (e.key === "Tab") {
+        const items = focusables();
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     document.addEventListener("keydown", onKeydown);
-    (overlay as HTMLDivElement & { __cleanup?: () => void }).__cleanup = () => {
+
+    // Lock page scroll while open, and give focus back to the trigger afterwards
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    (overlay as ModalElement).__cleanup = () => {
       document.removeEventListener("keydown", onKeydown);
+      document.body.style.overflow = previousOverflow;
+      if (previousFocus && typeof previousFocus.focus === "function") previousFocus.focus();
     };
 
     document.body.appendChild(overlay);
     this.modalElement = overlay;
+    cta.focus({ preventScroll: true });
   }
 
   private closeModal(): void {
     if (!this.modalElement) return;
-    const cleanup = (this.modalElement as HTMLDivElement & { __cleanup?: () => void }).__cleanup;
+    const cleanup = (this.modalElement as ModalElement).__cleanup;
     if (cleanup) cleanup();
     this.modalElement.remove();
     this.modalElement = null;
