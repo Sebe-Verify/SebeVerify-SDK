@@ -5,7 +5,7 @@ import { Category } from "@mediapipe/tasks-vision"
 import { useVerificationStore } from "@/lib/verification-store"
 import { useLiveness } from "./liveness-context"
 import { toGrayscale, laplacianVariance, meanBrightness } from "@/lib/image-quality"
-import { ArrowRight, Loader2, CheckCircle2, SmilePlus, Eye, ArrowLeft, ArrowRight as ArrowRightIcon, Camera } from "lucide-react"
+import { ArrowRight, Loader2, CheckCircle2, Smile, Eye, ArrowLeft, ArrowRight as ArrowRightIcon, Camera, CameraOff, Glasses, Sun, RotateCcw, ScanFace } from "lucide-react"
 
 // Baseline-capture timings — kept here so the analyze loop and the UI agree
 const BASELINE_HOLD_MS = 800        // how long the face must stay centered before snap
@@ -31,20 +31,70 @@ type ChallengeType = "smile" | "blink" | "turn_head_left" | "turn_head_right"
 const ALL_CHALLENGES: ChallengeType[] = ["smile", "blink", "turn_head_left", "turn_head_right"]
 
 const CHALLENGE_LABELS: Record<ChallengeType, string> = {
-  smile:           "Smile!",
-  blink:           "Blink both eyes!",
-  turn_head_left:  "Turn head left",
-  turn_head_right: "Turn head right",
+  smile:           "Smile",
+  blink:           "Blink slowly",
+  turn_head_left:  "Turn your head left",
+  turn_head_right: "Turn your head right",
 }
 
 const CHALLENGE_ICONS: Record<ChallengeType, ReactNode> = {
-  smile:           <SmilePlus size={16} className="shrink-0" />,
+  smile:           <Smile size={16} className="shrink-0" />,
   blink:           <Eye size={16} className="shrink-0" />,
   turn_head_left:  <ArrowLeft size={16} className="shrink-0" />,
   turn_head_right: <ArrowRightIcon size={16} className="shrink-0" />,
 }
 
+const SELFIE_TIPS = [
+  { icon: Sun, title: "Face the light", body: "Stand where your face is evenly lit, not with a window behind you." },
+  { icon: Glasses, title: "Show your whole face", body: "Take off glasses, hats or masks." },
+  { icon: ScanFace, title: "Follow the prompts", body: "You'll be asked to smile, blink or turn your head." },
+] as const
+
+/** Short briefing before the camera opens. Explaining the movements up front lowers liveness failures. */
 export function SelfieCapture() {
+  const [ready, setReady] = useState(false)
+  if (ready) return <SelfieCamera />
+
+  return (
+    <div className="flex flex-1 flex-col">
+      <div className="flex-1 px-6 pt-4 pb-4">
+        <h1 className="sv-h1 mb-2">Now, a quick selfie</h1>
+        <p className="sv-lede mb-6">
+          We&apos;ll compare it with the photo on your ID. It takes about 20 seconds.
+        </p>
+
+        <div className="relative mx-auto mb-6 flex h-32 w-32 items-center justify-center" aria-hidden>
+          <svg className="absolute inset-0" viewBox="0 0 100 100">
+            <circle cx="50" cy="50" r="48" fill="none" stroke="var(--sv-ink)" strokeWidth="1.5" pathLength={100} strokeDasharray="5.33 3" strokeLinecap="round" transform="rotate(-90 50 50)" />
+          </svg>
+          <div className="flex h-24 w-24 items-center justify-center rounded-full border border-(--sv-hairline) bg-(--sv-card) shadow-(--sv-shadow-card)">
+            <ScanFace size={44} strokeWidth={1.5} className="text-(--sv-ink)" />
+          </div>
+        </div>
+
+        <ul className="sv-card sv-list">
+          {SELFIE_TIPS.map(({ icon: Icon, title, body }) => (
+            <li key={title} className="sv-list-item">
+              <span className="sv-icon-tile" aria-hidden><Icon size={19} /></span>
+              <div className="min-w-0 pt-0.5">
+                <p className="text-[15px] font-semibold leading-tight">{title}</p>
+                <p className="mt-1 text-[13.5px] leading-snug text-(--sv-ink-3)">{body}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="sv-actions">
+        <button type="button" onClick={() => setReady(true)} className="sv-btn sv-btn-primary">
+          <Camera size={18} aria-hidden />
+          I&apos;m ready
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function SelfieCamera() {
   const { setSelfieImage, setLivenessImages, submitVerification } = useVerificationStore()
 
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -75,37 +125,57 @@ export function SelfieCapture() {
   const qualityCandidateRef = useRef<ImageQuality>("ok")
   const qualityCandidateSinceRef = useRef<number>(0)
 
-  // Start the front camera on mount, stop on unmount
-  useEffect(() => {
-    let cancelled = false
+  const [cameraError, setCameraError] = useState<string | null>(null)
+  const cameraAttemptRef = useRef(0)
+
+  // Start the front camera. Each call bumps the attempt id so a late stream from an
+  // older attempt (or after unmount) is stopped instead of attached.
+  const startCamera = useCallback(() => {
+    const attempt = ++cameraAttemptRef.current
+    setCameraError(null)
 
     const start = async () => {
       try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          setCameraError("This browser can't use the camera. Open the link in Safari or Chrome.")
+          return
+        }
         const stream = await navigator.mediaDevices.getUserMedia({
           // Request 1080p so the baseline image carries enough detail for ID face matching
           video: { facingMode: "user", width: { ideal: 1920 }, height: { ideal: 1080 } },
           audio: false,
         })
-        if (cancelled) { stream.getTracks().forEach(t => t.stop()); return }
+        if (attempt !== cameraAttemptRef.current) { stream.getTracks().forEach(t => t.stop()); return }
         streamRef.current = stream
         if (videoRef.current) {
           videoRef.current.srcObject = stream
           videoRef.current.play().catch(() => {})
         }
-      } catch {
-        // Camera permission denied or unavailable — the video element stays black; user sees instructions
+      } catch (err) {
+        if (attempt !== cameraAttemptRef.current) return
+        const name = err instanceof Error ? err.name : ""
+        setCameraError(
+          name === "NotAllowedError"
+            ? "Camera access is blocked. Allow camera access for this site in your browser settings, then try again."
+            : name === "NotFoundError"
+            ? "We couldn't find a front camera on this device."
+            : "We couldn't start the camera. Close other apps that use it, then try again."
+        )
       }
     }
-
     void start()
+  }, [])
 
+  useEffect(() => {
+    startCamera()
+    const video = videoRef.current
     return () => {
-      cancelled = true
+      cameraAttemptRef.current++
       streamRef.current?.getTracks().forEach(t => t.stop())
       streamRef.current = null
-      if (videoRef.current) videoRef.current.srcObject = null
+      if (video) video.srcObject = null
     }
-  }, [])
+  }, [startCamera])
 
   useEffect(() => {
     const shuffled = [...ALL_CHALLENGES].sort(() => 0.5 - Math.random())
@@ -362,7 +432,7 @@ export function SelfieCapture() {
   const hintText = (): string => {
     if (isInitializing) return "Loading face detection…"
     if (mpError) return "Face detection unavailable"
-    if (livenessPassed) return "Liveness check complete ✓"
+    if (livenessPassed) return "All checks complete"
     if (!faceAligned) {
       if (faceStatus === "too_far") return "Move closer"
       if (faceStatus === "too_close") return "Move back a little"
@@ -388,115 +458,148 @@ export function SelfieCapture() {
     ? CHALLENGE_LABELS[currentChallenge]
     : "Center your face"
 
+  const totalSteps = 1 + challenges.length
+  const doneSteps = (baselineCaptured ? 1 : 0) + Math.min(completedCount, challenges.length)
+  const ringProgress = livenessPassed ? 1 : challenges.length ? doneSteps / totalSteps : 0
+  const ringTone = livenessPassed || baselineJustCaptured
+    ? "var(--sv-success)"
+    : faceStatus === "too_close"
+    ? "var(--sv-warning)"
+    : "var(--sv-brand)"
+
+  // ── Camera blocked / unavailable ───────────────────────────────────────────
+  if (cameraError) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center px-8 py-10 text-center">
+        <div className="sv-status-mark mb-5" data-tone="neutral" aria-hidden>
+          <CameraOff size={26} strokeWidth={1.75} />
+        </div>
+        <h1 className="sv-h2 mb-2">We can&apos;t use your camera</h1>
+        <p className="sv-lede mb-8 max-w-xs" role="alert">{cameraError}</p>
+        <button type="button" onClick={startCamera} className="sv-btn sv-btn-primary max-w-xs">
+          <RotateCcw size={17} aria-hidden /> Try again
+        </button>
+      </div>
+    )
+  }
+
+  const pillIcon = isInitializing ? (
+    <Loader2 size={15} className="shrink-0 animate-spin text-(--sv-brand)" />
+  ) : livenessPassed || baselineJustCaptured ? (
+    <CheckCircle2 size={15} className="shrink-0 text-(--sv-success)" />
+  ) : faceAligned && !baselineCaptured ? (
+    <Camera size={15} className="shrink-0 text-(--sv-brand)" />
+  ) : baselineCaptured && currentChallenge ? (
+    <span className="text-(--sv-brand)">{CHALLENGE_ICONS[currentChallenge]}</span>
+  ) : null
+
   return (
-    <div className="flex flex-col flex-1 bg-(--sv-paper)">
-      {/* Header text */}
-      <div className="px-5 pt-5 pb-3 text-center">
-        <h2 className="sv-h2 mb-1">{titleText}</h2>
-        <p className="sv-lede">
+    <div className="flex flex-1 flex-col">
+      {/* Instruction */}
+      <div className="px-6 pt-2 pb-2 text-center">
+        <h1 className="sv-h1 mb-1.5 text-[26px]" aria-live="polite">{titleText}</h1>
+        <p className="sv-lede text-[14px]">
           {livenessPassed
-            ? "Your liveness check is complete."
+            ? "Your selfie check is complete."
             : baselineJustCaptured
-            ? "Now we'll run a few quick checks."
+            ? "Next, a few quick movements."
             : faceAligned && !baselineCaptured
-            ? "We're taking a reference photo to match against your ID."
-            : "We'll detect motion to confirm it's you. Nothing is stored after."}
+            ? "Taking a reference photo to match with your ID."
+            : "Position your face inside the circle."}
         </p>
       </div>
 
-      {/* Circle camera — fills remaining space */}
-      <div className="flex flex-1 flex-col items-center justify-center px-5">
-        <div className="relative w-full max-w-85 aspect-square">
-          {/* Outer ring glow */}
-          <div className={`absolute inset-0 rounded-full transition-all duration-500 ${
-            faceAligned && !livenessPassed
-              ? "shadow-[0_0_0_6px_rgba(44,91,255,0.15)]"
-              : ""
-          }`} />
+      {/* Camera circle with progress ring */}
+      <div className="flex flex-1 flex-col items-center justify-center px-8 py-4">
+        <div className="relative aspect-square w-full max-w-75">
+          <svg className="absolute -inset-3 h-[calc(100%+24px)] w-[calc(100%+24px)] -rotate-90" viewBox="0 0 100 100" aria-hidden>
+            <circle cx="50" cy="50" r="48" fill="none" stroke="var(--sv-hairline)" strokeWidth="2" />
+            <circle
+              cx="50" cy="50" r="48" fill="none" opacity={ringProgress > 0 ? 1 : 0}
+              stroke={ringTone} strokeWidth="2.5" strokeLinecap="round"
+              pathLength={100} strokeDasharray="100" strokeDashoffset={100 - ringProgress * 100}
+              style={{ transition: "stroke-dashoffset 0.6s var(--sv-ease), stroke 0.3s" }}
+            />
+          </svg>
 
-          {/* Video circle */}
-          <div className="absolute inset-0 rounded-full overflow-hidden bg-[#2a2a3a]">
+          <div className="absolute inset-0 overflow-hidden rounded-full bg-[#1C1F2A]">
             <video
               ref={videoRef}
               autoPlay
               playsInline
               muted
-              className="absolute inset-0 h-full w-full object-cover scale-x-[-1]"
+              aria-hidden
+              className="absolute inset-0 h-full w-full scale-x-[-1] object-cover"
             />
+            {/* Face guide — dashed until the face lines up */}
+            <div
+              className={`absolute inset-0 rounded-full border-[3px] transition-all duration-500 ${
+                livenessPassed || baselineJustCaptured
+                  ? "border-(--sv-success)"
+                  : faceAligned
+                  ? "border-transparent"
+                  : faceStatus === "too_close"
+                  ? "border-(--sv-warning)"
+                  : "border-dashed border-white/40"
+              }`}
+              aria-hidden
+            />
+            {livenessPassed && (
+              <div className="absolute inset-0 flex items-center justify-center bg-(--sv-success)/25">
+                <div className="sv-pop-in flex h-16 w-16 items-center justify-center rounded-full bg-(--sv-success) text-white shadow-lg">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden>
+                    <path className="sv-check-draw" d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Ring border */}
-          <div className={`absolute inset-0 rounded-full border-[3px] pointer-events-none transition-all duration-500 ${
-            livenessPassed
-              ? "border-(--sv-success)"
-              : baselineJustCaptured
-              ? "border-(--sv-success) shadow-[0_0_0_6px_rgba(34,197,94,0.18)]"
-              : faceAligned
-              ? "border-(--sv-brand)"
-              : faceStatus === "too_close"
-              ? "border-(--sv-warning) animate-pulse"
-              : "border-white/30"
-          }`} />
-
-          {/* Challenge icon dot at top */}
-          {faceAligned && currentChallenge && !livenessPassed && (
-            <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-(--sv-brand)" />
+          {/* Current challenge badge */}
+          {baselineCaptured && currentChallenge && !livenessPassed && !baselineJustCaptured && (
+            <div
+              key={currentChallenge}
+              className="sv-pop-in absolute -bottom-4 left-1/2 flex h-12 w-12 -translate-x-1/2 items-center justify-center rounded-full bg-(--sv-ink) text-white ring-4 ring-(--sv-paper) [&_svg]:h-5.5 [&_svg]:w-5.5"
+              aria-hidden
+            >
+              {CHALLENGE_ICONS[currentChallenge]}
+            </div>
           )}
         </div>
 
-        {/* Hint pill below circle */}
-        <div className="mt-5 flex items-center gap-2 px-4 py-2.5 rounded-full bg-(--sv-card) border border-(--sv-hairline) shadow-sm">
-          {isInitializing && <Loader2 size={14} className="animate-spin text-(--sv-brand) shrink-0" />}
-          {livenessPassed && <CheckCircle2 size={14} className="text-(--sv-success) shrink-0" />}
-          {!isInitializing && !livenessPassed && baselineJustCaptured && (
-            <CheckCircle2 size={14} className="text-(--sv-success) shrink-0" />
-          )}
-          {!isInitializing && !livenessPassed && !baselineJustCaptured && faceAligned && !baselineCaptured && (
-            <Camera size={14} className="text-(--sv-brand) shrink-0" />
-          )}
-          {!isInitializing && !livenessPassed && baselineCaptured && !baselineJustCaptured && currentChallenge && (
-            CHALLENGE_ICONS[currentChallenge]
-          )}
-          <span className="text-[13px] font-medium text-(--sv-ink-2)">{hintText()}</span>
+        {/* Status pill */}
+        <div className="mt-9 flex items-center gap-2 rounded-full border border-(--sv-hairline) bg-(--sv-card) px-4 py-2.5 shadow-sm" role="status" aria-live="polite">
+          {pillIcon}
+          <span className="text-[14px] font-medium text-(--sv-ink-2)">{hintText()}</span>
         </div>
 
-        {/* Progress dots */}
-        {!livenessPassed && challenges.length > 0 && (
-          <div className="mt-4 flex items-center gap-1.5">
-            {challenges.map((_, i) => (
-              <div
-                key={i}
-                className={`h-1.5 rounded-full transition-all duration-400 ${
-                  i < completedCount
-                    ? "w-5 bg-(--sv-ink-2)"
-                    : i === completedCount
-                    ? "w-7 bg-(--sv-brand)"
-                    : "w-5 bg-(--sv-ink-4)"
-                }`}
-              />
-            ))}
-          </div>
+        {mpError && !isInitializing && (
+          <button type="button" onClick={() => void initLivenessEngine()} className="sv-btn sv-btn-ghost mt-2 w-auto text-(--sv-brand)!">
+            <RotateCcw size={15} aria-hidden /> Retry face detection
+          </button>
+        )}
+
+        {/* Check counter */}
+        {!livenessPassed && challenges.length > 0 && baselineCaptured && (
+          <p className="mt-3 text-[12.5px] font-medium text-(--sv-ink-3)">
+            Check {Math.min(completedCount + 1, challenges.length)} of {challenges.length}
+          </p>
         )}
       </div>
 
       {/* Hidden canvas for snapshots */}
       <canvas ref={canvasRef} className="hidden" />
 
-      {/* Continue button — only when passed */}
-      <div className="px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-4">
+      <div className="sv-actions pb-[max(16px,env(safe-area-inset-bottom))]">
         {livenessPassed ? (
-          <button
-            type="button"
-            onClick={() => void handleComplete()}
-            className="sv-cta-arrow w-full"
-          >
-            <span>Continue to submit</span>
-            <div className="sv-cta-arrow-chip">
-              <ArrowRight size={16} />
-            </div>
+          <button type="button" onClick={() => void handleComplete()} className="sv-btn sv-btn-primary">
+            Submit verification
+            <ArrowRight size={18} aria-hidden />
           </button>
         ) : (
-          <div className="h-14" /> // spacer to keep layout stable
+          <p className="flex h-13.5 items-center justify-center text-center text-[12.5px] text-(--sv-ink-3)">
+            Your camera feed stays on this device. Only the photos are sent.
+          </p>
         )}
       </div>
     </div>

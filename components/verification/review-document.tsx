@@ -1,116 +1,98 @@
 "use client"
 
-import { Check, RotateCcw, AlertCircle } from "lucide-react"
+import { ArrowRight, ImageOff, RotateCcw } from "lucide-react"
 import { useVerificationStore } from "@/lib/verification-store"
 import { cn } from "@/lib/utils"
 
+const CHECKS = ["All four corners are visible", "Text is sharp and easy to read", "No glare or shadows on the details"]
+
 export function ReviewDocument() {
-  const { documentType, frontImage, backImage, setStep, setFrontImage, setBackImage } = useVerificationStore()
+  const documentType = useVerificationStore((s) => s.documentType)
+  const frontImage = useVerificationStore((s) => s.frontImage)
+  const backImage = useVerificationStore((s) => s.backImage)
+  const setStep = useVerificationStore((s) => s.setStep)
+  const setFrontImage = useVerificationStore((s) => s.setFrontImage)
+  const setBackImage = useVerificationStore((s) => s.setBackImage)
 
-  // aspect-[w/h]: portrait for passports (0.704 ≈ 50/71), landscape for IDs (1.6 = 8/5)
-  const isPassport = documentType === 'passport'
-  const aspectClass = isPassport ? "aspect-[50/71]" : "aspect-[8/5]"
+  const isPassport = documentType === "passport"
+  const ready = !!frontImage && (isPassport || !!backImage)
 
-  const handleConfirm = () => setStep('selfie')
-  const handleRetakeFront = () => { setFrontImage(''); setStep('id-camera-prep') }
-  const handleRetakeBack = () => { setBackImage(''); setStep('id-back') }
-
-  const tips = [
-    "All four corners of the document are visible",
-    "Text is clear and readable",
-    "No glare or shadows covering important information",
-    "The image is not blurry",
-  ]
+  const handleRetakeFront = () => { setFrontImage(""); setStep("id-camera-prep") }
+  const handleRetakeBack = () => { setBackImage(""); setStep("id-back") }
 
   return (
-    <div className="flex flex-col flex-1 px-5 py-6">
-      <div className="mb-6">
-        <h1 className="sv-h1 mb-2">Review your document</h1>
-        <p className="sv-lede">
-          Make sure the images are clear and all information is visible.
-        </p>
-      </div>
+    <div className="flex flex-1 flex-col">
+      <div className="flex-1 px-6 pt-4 pb-4">
+        <h1 className="sv-h1 mb-2">Check your photos</h1>
+        <p className="sv-lede mb-6">Make sure everything is clear before you continue. Blurry or cut-off photos can make your check fail.</p>
 
-      <div className="flex-1 space-y-4">
-        {/* Front image */}
-        <div className="overflow-hidden rounded-(--sv-radius-md) border border-(--sv-hairline) bg-(--sv-card) shadow-(--sv-shadow-card)">
-          <div className="border-b border-(--sv-hairline-2) bg-(--sv-paper-2) px-4 py-2">
-            <span className="text-sm font-semibold text-(--sv-ink)">
-              {isPassport ? 'Photo Page' : 'Front Side'}
-            </span>
-          </div>
-          <div className={cn("flex items-center justify-center bg-(--sv-paper-2)", aspectClass)}>
-            {frontImage
-              ? <img src={frontImage} alt="Document front" className="h-full w-full object-contain" />
-              : <AlertCircle size={32} color="var(--sv-ink-4)" />
-            }
-          </div>
-          {frontImage && (
-            <div className="border-t border-(--sv-hairline-2) px-4 py-2.5 flex justify-end">
-              <button
-                type="button"
-                onClick={handleRetakeFront}
-                className="flex items-center gap-1.5 text-[13px] font-medium text-(--sv-ink-2) px-3 py-1.5 rounded-lg hover:bg-(--sv-paper-2) transition-colors"
-              >
-                <RotateCcw size={13} />
-                Retake
-              </button>
-            </div>
+        <div className={cn("grid gap-3", !isPassport && "grid-cols-2")}>
+          <PhotoTile
+            label={isPassport ? "Photo page" : "Front"}
+            image={frontImage}
+            aspect={isPassport ? "aspect-[50/71] max-h-80 mx-auto" : "aspect-[8/5]"}
+            onRetake={handleRetakeFront}
+          />
+          {!isPassport && (
+            <PhotoTile label="Back" image={backImage} aspect="aspect-[8/5]" onRetake={handleRetakeBack} />
           )}
         </div>
 
-        {/* Back image — non-passport only */}
-        {!isPassport && (
-          <div className="overflow-hidden rounded-(--sv-radius-md) border border-(--sv-hairline) bg-(--sv-card) shadow-(--sv-shadow-card)">
-            <div className="border-b border-(--sv-hairline-2) bg-(--sv-paper-2) px-4 py-2">
-              <span className="text-sm font-semibold text-(--sv-ink)">Back Side</span>
-            </div>
-            <div className={cn("flex items-center justify-center bg-(--sv-paper-2)", aspectClass)}>
-              {backImage
-                ? <img src={backImage} alt="Document back" className="h-full w-full object-contain" />
-                : <AlertCircle size={32} color="var(--sv-ink-4)" />
-              }
-            </div>
-            {backImage && (
-              <div className="border-t border-(--sv-hairline-2) px-4 py-2.5 flex justify-end">
-                <button
-                  type="button"
-                  onClick={handleRetakeBack}
-                  className="flex items-center gap-1.5 text-[13px] font-medium text-(--sv-ink-2) px-3 py-1.5 rounded-lg hover:bg-(--sv-paper-2) transition-colors"
-                >
-                  <RotateCcw size={13} />
-                  Retake
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Tips */}
-        <div className="rounded-(--sv-radius-sm) border border-[rgba(44,91,255,0.18)] bg-(--sv-brand-soft) p-4">
-          <h3 className="mb-2 text-sm font-semibold text-(--sv-ink)">Check that:</h3>
-          <ul className="space-y-1.5">
-            {tips.map((tip) => (
-              <li key={tip} className="flex items-start gap-2 text-sm text-(--sv-ink-2)">
-                <Check size={15} className="mt-0.5 shrink-0 text-(--sv-brand)" />
-                {tip}
-              </li>
-            ))}
-          </ul>
-        </div>
+        <ul className="sv-card mt-4 space-y-2.5 px-4 py-3.5 shadow-none!" aria-label="Check that">
+          {CHECKS.map((c) => (
+            <li key={c} className="flex items-center gap-2.5 text-[14px] text-(--sv-ink-2)">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-(--sv-ink-2)" aria-hidden />
+              {c}
+            </li>
+          ))}
+        </ul>
       </div>
 
-      <div className="mt-6">
-        <button
-          type="button"
-          onClick={handleConfirm}
-          disabled={!frontImage || (!isPassport && !backImage)}
-          className="sv-cta sv-cta-primary"
-        >
-          <Check size={18} />
-          Looks good, continue
+      <div className="sv-actions">
+        <button type="button" onClick={() => setStep("selfie")} disabled={!ready} className="sv-btn sv-btn-primary">
+          Looks good
+          <ArrowRight size={18} aria-hidden />
         </button>
       </div>
     </div>
+  )
+}
+
+function PhotoTile({
+  label,
+  image,
+  aspect,
+  onRetake,
+}: {
+  label: string
+  image: string | null
+  aspect: string
+  onRetake: () => void
+}) {
+  return (
+    <figure className="sv-card overflow-hidden p-2">
+      <div className={cn("relative w-full overflow-hidden rounded-[10px] bg-(--sv-paper-2)", aspect)}>
+        {image ? (
+          <img src={image} alt={`${label} of your document`} className="absolute inset-0 h-full w-full object-cover" />
+        ) : (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-(--sv-ink-3)">
+            <ImageOff size={24} aria-hidden />
+            <span className="text-[13px]">No photo yet</span>
+          </div>
+        )}
+      </div>
+      <figcaption className="flex items-center justify-between gap-1 pl-1.5 pt-2 pb-0.5">
+        <span className="text-[14px] font-semibold">{label}</span>
+        <button
+          type="button"
+          onClick={onRetake}
+          className="-mr-1 inline-flex h-9 items-center gap-1.5 rounded-full px-2.5 text-[13.5px] font-semibold text-(--sv-brand) transition-colors hover:bg-(--sv-brand-soft)"
+          aria-label={`Retake ${label.toLowerCase()}`}
+        >
+          <RotateCcw size={14} aria-hidden />
+          Retake
+        </button>
+      </figcaption>
+    </figure>
   )
 }

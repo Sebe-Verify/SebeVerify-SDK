@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Lock } from "lucide-react";
 import { useVerificationStore } from "@/lib/verification-store";
 import type { VerificationStep } from "@/lib/verification-store";
 
 import { StepHeader } from "./step-header";
+import { ExitSheet } from "./exit-sheet";
 import { IntroScreen } from "./intro-screen";
 import { DocumentTypeSelector } from "./document-type-selector";
 import { CameraAccessScreen } from "./camera-access-screen";
@@ -23,17 +25,10 @@ interface VerificationFlowProps {
   returnUrl?: string;
 }
 
-const STEP_TITLES: Partial<Record<VerificationStep, string>> = {
-  "doc-select": "Choose document",
-  "id-camera-prep": "Capture ID card",
-  "id-front": "Front of ID",
-  "id-back": "Back of ID",
-  "review": "Review",
-  "selfie": "Selfie check",
-  "submitting": "Submitting",
-  "submitted": "Complete",
-  "error": "Verification failed",
-};
+/** Steps shown on the dark, full-bleed camera surface */
+const CAMERA_STEPS: VerificationStep[] = ["id-front", "id-back"];
+/** Steps where the footer would steal room from the camera */
+const NO_FOOTER_STEPS: VerificationStep[] = ["id-front", "id-back", "selfie"];
 
 function VerificationFlowInner({
   onComplete,
@@ -42,11 +37,28 @@ function VerificationFlowInner({
 }: VerificationFlowProps) {
   const currentStep = useVerificationStore((state) => state.currentStep);
   const { initLivenessEngine } = useLiveness();
+  const [exitOpen, setExitOpen] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  const isFirstRender = useRef(true);
 
   // Start loading the WASM model immediately on mount so it's ready before the selfie step
   useEffect(() => {
     void initLivenessEngine();
   }, [initLivenessEngine]);
+
+  // Move focus to the new screen's heading so screen readers announce each step.
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
+    const heading = mainRef.current?.querySelector<HTMLElement>("h1, h2");
+    if (heading) {
+      heading.setAttribute("tabindex", "-1");
+      heading.focus({ preventScroll: true });
+    }
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [currentStep]);
 
   const renderStep = () => {
     switch (currentStep) {
@@ -77,16 +89,37 @@ function VerificationFlowInner({
     }
   };
 
+  const theme = CAMERA_STEPS.includes(currentStep) ? "camera" : "light";
+
   return (
-    <div className="sv-app">
-      <StepHeader stepTitle={STEP_TITLES[currentStep]} />
-      <main className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
-        {renderStep()}
-      </main>
-      <div className="flex justify-center pt-3 pb-[max(16px,env(safe-area-inset-bottom))]">
-        <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-(--sv-ink-4)">
-          Secured by <span className="font-semibold">SebeVerify</span>
-        </p>
+    <div className="sv-app" data-theme={theme}>
+      <div className="sv-frame">
+        <StepHeader onRequestClose={onClose ? () => setExitOpen(true) : undefined} />
+        <main
+          ref={mainRef}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden [&_h1]:outline-none [&_h2]:outline-none"
+        >
+          <div key={currentStep} className="sv-screen">
+            {renderStep()}
+          </div>
+        </main>
+        {!NO_FOOTER_STEPS.includes(currentStep) && (
+          <footer className="sv-footer">
+            <Lock size={12} aria-hidden />
+            <span>
+              Secured by <strong className="font-semibold">SebeVerify</strong>
+            </span>
+          </footer>
+        )}
+        {exitOpen && onClose && (
+          <ExitSheet
+            onStay={() => setExitOpen(false)}
+            onLeave={() => {
+              setExitOpen(false);
+              onClose();
+            }}
+          />
+        )}
       </div>
     </div>
   );
