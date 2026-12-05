@@ -87,6 +87,12 @@ async function verify() {
 - The page sets `Referrer-Policy: no-referrer`, so the URL is not sent to other sites.
 - Vercel Analytics gets the page URL with `clientToken` removed.
 
+## Links without a session
+
+If the page is opened without `clientToken` (or without the session ID in the path), it can't send anything. It shows "This link doesn't work" before the user takes any photos, and asks them to go back and start again.
+
+The only exception is local mock mode, for trying the UI: it is on in `next dev`, or with `NEXT_PUBLIC_ENABLE_MOCK_MODE=true`. Never set that flag on a real deployment.
+
 ## Turning off API-key uploads on the backend
 
 The hosted page no longer uploads with an API key. So the backend can refuse API-key uploads once this version of the hosted page is live:

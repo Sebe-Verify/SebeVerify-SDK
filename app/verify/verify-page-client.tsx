@@ -4,7 +4,12 @@ import { useEffect, useState } from "react";
 import { VerificationFlow } from "@/components/verification/verification-flow";
 import { VerifyRouteGate } from "@/components/verification/verify-route-gate";
 import { useVerificationStore } from "@/lib/verification-store";
-import { parseDocumentType } from "@/lib/hosted-session";
+import {
+  isInvalidLink,
+  isMockModeAllowed,
+  parseDocumentType,
+  parseHostedAuth,
+} from "@/lib/hosted-session";
 
 function readQuery() {
   if (typeof window === "undefined")
@@ -73,6 +78,7 @@ export function VerifyPageClient({
   const setSessionId = useVerificationStore((state) => state.setSessionId);
   const setApiConfig = useVerificationStore((state) => state.setApiConfig);
   const reset = useVerificationStore((state) => state.reset);
+  const setStep = useVerificationStore((state) => state.setStep);
   const backendSessionId = useVerificationStore((state) => state.backendSessionId);
   const currentStep = useVerificationStore((state) => state.currentStep);
 
@@ -104,7 +110,12 @@ export function VerifyPageClient({
       // The API fixed the document type when the session was started.
       lockedDocumentType: useToken ? parseDocumentType(documentType) : null,
     });
-  }, [sessionIdFromPath, reset, setApiConfig, setSessionId]);
+
+    // Without a session the photos can't go anywhere. Say so now, before the
+    // user takes them, instead of falling back to mock mode.
+    const auth = parseHostedAuth({ projectId, sessionId: sid, clientToken });
+    if (isInvalidLink(auth, isMockModeAllowed())) setStep("invalid-link");
+  }, [sessionIdFromPath, reset, setApiConfig, setSessionId, setStep]);
 
   // Auto-redirect as soon as upload completes. The merchant webhook arrives shortly
   // after; the merchant DB must have the backendSessionId before that happens.
@@ -145,6 +156,11 @@ export function VerifyPageClient({
       }
     }
   };
+
+  // A broken link stays broken on a phone, so don't offer the QR handoff.
+  if (currentStep === "invalid-link") {
+    return <VerificationFlow onComplete={handleComplete} onClose={handleClose} />;
+  }
 
   return (
     <VerifyRouteGate

@@ -5,6 +5,8 @@ import {
   isMockSessionId,
 } from "@/lib/mock-api-client";
 import {
+  isInvalidLink,
+  isMockModeAllowed,
   parseHostedAuth,
   toBackendDocumentType,
   uploadAuthHeaders,
@@ -20,7 +22,9 @@ export type VerificationStep =
   | "selfie"
   | "submitting"
   | "submitted"
-  | "error";
+  | "error"
+  // The link has no usable session (and mock mode is off), so nothing can be sent.
+  | "invalid-link";
 
 export type DocumentType = "passport" | "national_id";
 
@@ -217,6 +221,14 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
     const hasProjectMode = auth.kind !== "none";
 
     try {
+      // Never pretend to submit in a real deployment. The page checks this on
+      // load too; this guards against any path that skips that check.
+      if (isInvalidLink(auth, isMockModeAllowed())) {
+        throw new Error(
+          "This verification link is missing its session, so your photos could not be sent. Go back and start again.",
+        );
+      }
+
       if (auth.kind === "session-token") {
         const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
         const projectId = auth.projectId;
@@ -406,7 +418,8 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
     if (
       currentStep === "error" ||
       currentStep === "submitting" ||
-      currentStep === "submitted"
+      currentStep === "submitted" ||
+      currentStep === "invalid-link"
     ) {
       return;
     }

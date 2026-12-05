@@ -83,6 +83,8 @@ pnpm install
 pnpm run dev
 ```
 
+*Mock mode:* opening `/verify` without a session token runs the flow against a fake in-memory backend. This only works in `next dev`, or when `NEXT_PUBLIC_ENABLE_MOCK_MODE=true`. In any other build, such a link shows "This link doesn't work", and the `/api/mock/*` routes answer 404. Never set the flag on a real deployment: the page would say "submitted" without sending anything.
+
 *Note: For testing on external mobile devices over local Wi-Fi, ensure your phone's IP address (e.g., `192.168.1.3`) is added to `allowedDevOrigins` in `next.config.mjs` to bypass Next.js 15 dev-security blocks.*
 
 ### Running the Tests

@@ -87,3 +87,26 @@ export function redactSecretParams(url: string): string {
   }
   return changed ? parsed.toString() : url;
 }
+
+/**
+ * Mock mode fakes the whole backend: photos go to an in-memory store and the
+ * page says "submitted". It is only for trying the UI locally. In a real
+ * deployment a link without a session must show an error instead, or the
+ * user would think they were verified when nothing was sent.
+ *
+ * On in `next dev`. Elsewhere only with NEXT_PUBLIC_ENABLE_MOCK_MODE=true.
+ * The env values are read literally so Next.js can inline them in the browser.
+ */
+export function isMockModeAllowed(
+  env: { nodeEnv?: string; flag?: string } = {
+    nodeEnv: process.env.NODE_ENV,
+    flag: process.env.NEXT_PUBLIC_ENABLE_MOCK_MODE,
+  },
+): boolean {
+  return env.nodeEnv === "development" || env.flag === "true";
+}
+
+/** True when the page can't run: no usable session and mock mode is off. */
+export function isInvalidLink(auth: HostedAuth, mockModeAllowed: boolean): boolean {
+  return auth.kind === "none" && !mockModeAllowed;
+}
