@@ -24,7 +24,7 @@ When the command `pnpm run build:sdk` is executed:
 
 Right now, the SDK simulates the entire lifecycle using local endpoints (`/api/mock/*`).
 
-1. **Initialization:** A merchant imports the SDK and calls `SebeVerify.init({ apiKey, redirectUrl })`.
+1. **Initialization:** A merchant imports the SDK and calls `SebeVerify({ projectId, redirectUrl })`.
 2. **Start Verification:** When `sebeVerify.start()` is triggered, the SDK contacts the Mock API to generate a temporary `sess_[time]` token.
 3. **Routing Engine:** 
    - **If on Mobile:** The SDK uses `window.location.href` to instantly transition the user to the mobile verification web app (`/verify/sess_123`).
@@ -37,11 +37,12 @@ Right now, the SDK simulates the entire lifecycle using local endpoints (`/api/m
 
 When the permanent backend API is prepared, the architecture will transition to a high-security, webhook-driven process.
 
-### Phase 1: Secure Session Generation
-Currently, the frontend SDK asks the server to create a session. In production, **frontend requests are insecure**. 
-- The merchant's secure backend server will perform an authenticated API request to `api.sebeverify.com/v1/sessions` using their **Secret API Key**.
-- SebeVerify will return a short-lived **Client Token**.
-- The merchant injects this token into their frontend: `SebeVerify.init({ clientToken })`. This prevents unauthorized usage of your camera infrastructure.
+### Phase 1: Secure Session Generation (done)
+The browser never holds the merchant's secret API key.
+- The merchant's server calls `createVerificationSession()`, which sends `POST /projects/{project_id}/verification/session/start` with the API key.
+- SebeVerify returns `session_id` and a short-lived `client_token` for that one session.
+- The merchant passes the result to the browser: `SebeVerify({ projectId, redirectUrl }).start(session)`. The hosted page uploads with `X-Session-Token`.
+- See [Session Token Flow](./SESSION_TOKEN_FLOW.md).
 
 ### Phase 2: Execution & Liveness
 The user traverses the same QR-Code or mobile redirection flow as before. However, instead of saving raw `.jpg` images to `document_data/`, the Next.js app will upload the encrypted Base64 images directly to AWS S3 buckets or your secure OCR pipelines for identity validation.

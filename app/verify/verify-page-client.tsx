@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { VerificationFlow } from "@/components/verification/verification-flow";
 import { VerifyRouteGate } from "@/components/verification/verify-route-gate";
 import { useVerificationStore } from "@/lib/verification-store";
+import { parseDocumentType } from "@/lib/hosted-session";
 
 function readQuery() {
   if (typeof window === "undefined")
@@ -11,14 +12,17 @@ function readQuery() {
       session: null as string | null,
       returnUrl: null as string | null,
       projectId: null as string | null,
-      apiKey: null as string | null,
+      clientToken: null as string | null,
+      documentType: null as string | null,
     };
   const params = new URLSearchParams(window.location.search);
   return {
     session: params.get("session"),
     returnUrl: params.get("returnUrl") || params.get("return_url"),
     projectId: params.get("projectId"),
-    apiKey: params.get("apiKey"),
+    // Short-lived token for this one session, made by the merchant's server.
+    clientToken: params.get("clientToken"),
+    documentType: params.get("documentType"),
   };
 }
 
@@ -77,7 +81,8 @@ export function VerifyPageClient({
       session,
       returnUrl: r,
       projectId,
-      apiKey,
+      clientToken,
+      documentType,
     } = readQuery();
     const sid = sessionIdFromPath || session;
 
@@ -92,9 +97,12 @@ export function VerifyPageClient({
     }
 
     if (sid) setSessionId(sid);
+    const useToken = Boolean(clientToken && sid);
     setApiConfig({
       projectId: projectId || undefined,
-      apiKey: apiKey || undefined,
+      clientToken: useToken ? clientToken! : undefined,
+      // The API fixed the document type when the session was started.
+      lockedDocumentType: useToken ? parseDocumentType(documentType) : null,
     });
   }, [sessionIdFromPath, reset, setApiConfig, setSessionId]);
 

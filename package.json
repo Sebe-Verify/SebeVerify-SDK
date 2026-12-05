@@ -8,6 +8,7 @@
     "build:sdk": "pnpm --filter sebeverify-sdk build",
     "start": "next start",
     "lint": "eslint .",
+    "test": "node --test lib/*.test.mts packages/sdk/src/*.test.mts",
     "postinstall": "node scripts/setup-mediapipe.mjs"
   },
   "dependencies": {

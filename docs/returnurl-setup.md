@@ -6,56 +6,36 @@ When verification completes and you click "Done", the SDK needs to know where to
 
 ## Solution: Include returnUrl in your verification setup
 
-### Using `@sebeverify/web-sdk` package:
+### Using the `sebeverify-sdk` package:
+
+Pass `redirectUrl` when you create the SDK. It becomes the hosted page's `returnUrl`.
 
 ```typescript
-import { SebeVerify } from '@sebeverify/web-sdk';
+import SebeVerify from 'sebeverify-sdk';
 
-const verification = new SebeVerify({
-  apiKey: 'your-api-key',
-  projectId: 'your-project-id', 
-  backendUrl: 'https://your-backend.ngrok.io',
-  returnUrl: `${window.location.origin}/verification-complete` // ⭐ REQUIRED
+const verifier = SebeVerify({
+  projectId: 'your-project-id',
+  redirectUrl: `${window.location.origin}/verification-complete`, // ⭐ REQUIRED
 });
 
-// This will automatically include returnUrl in the QR code
-const qrCode = await verification.getQrForVerification();
+// `session` comes from your server, which calls createVerificationSession().
+// See SESSION_TOKEN_FLOW.md. Never put your API key in browser code.
+await verifier.start(session);
 ```
 
-### Using direct URL with query parameters:
+### Building the URL yourself:
 
 ```typescript
-// ✅ CORRECT - includes returnUrl
-const verifyUrl = `http://localhost:3003/verify?` +
+// ✅ CORRECT - includes returnUrl. sessionId and clientToken come from
+// createVerificationSession() on your server.
+const verifyUrl = `http://localhost:3003/verify/${session.sessionId}?` +
   `projectId=${PROJECT_ID}` +
-  `&apiKey=${API_KEY}` +
-  `&backendUrl=${encodeURIComponent('https://your-backend.ngrok.io')}` +
+  `&clientToken=${encodeURIComponent(session.clientToken)}` +
+  `&documentType=${session.documentType}` +
   `&returnUrl=${encodeURIComponent('https://your-app.ngrok.io/dashboard')}`; // ⭐ REQUIRED
-
-// Generate QR code
-const qr = await QRCode.toDataURL(verifyUrl);
 ```
 
-### Local development setup:
-
-```typescript
-// In your merchant app (abayhire)
-const getVerificationConfig = () => {
-  const isDev = process.env.NODE_ENV === 'development';
-  
-  const config = {
-    apiKey: process.env.NEXT_PUBLIC_SEBEVERIFY_API_KEY,
-    projectId: process.env.NEXT_PUBLIC_SEBEVERIFY_PROJECT_ID,
-    backendUrl: process.env.NEXT_PUBLIC_SEBEVERIFY_BACKEND_URL,
-    // Use the same base URL for SDK and return to avoid CORS issues with ngrok
-    returnUrl: isDev 
-      ? `${window.location.origin}/dashboard` // Use current domain
-      : 'https://your-production-app.com/dashboard'
-  };
-  
-  return config;
-};
-```
+The hosted page reads the backend URL from its own `NEXT_PUBLIC_BACKEND_URL`, not from the link.
 
 ## Testing with ngrok
 
@@ -96,7 +76,7 @@ If you see "No returnUrl provided", you need to add it to your SDK initializatio
 Use this template to generate a test verification URL:
 
 ```
-http://localhost:3003/verify?projectId=YOUR_PROJECT_ID&apiKey=YOUR_API_KEY&backendUrl=https://your-backend.ngrok.io&returnUrl=https://your-app.ngrok.io/dashboard
+http://localhost:3003/verify/SESSION_ID?projectId=YOUR_PROJECT_ID&clientToken=CLIENT_TOKEN&documentType=national-id&returnUrl=https://your-app.ngrok.io/dashboard
 ```
 
-Replace `YOUR_PROJECT_ID`, `YOUR_API_KEY`, and ngrok URLs with your actual values.
+Get `SESSION_ID` and `CLIENT_TOKEN` from `createVerificationSession()` (or `POST /projects/{project_id}/verification/session/start` with your API key). Replace `YOUR_PROJECT_ID` and the ngrok URL with your own values.

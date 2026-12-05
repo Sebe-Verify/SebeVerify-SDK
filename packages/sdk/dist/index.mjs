@@ -1,67 +1,40 @@
-var y="https://sebe-verify-sdk.vercel.app";function m(i,e){let t;try{t=new URL(i)}catch{throw new Error(`${e} must be an absolute http(s) URL, got "${i}"`)}if(t.protocol!=="http:"&&t.protocol!=="https:")throw new Error(`${e} must be an http(s) URL, got "${t.protocol}"`)}function x(){if(typeof crypto<"u"&&typeof crypto.randomUUID=="function")return crypto.randomUUID();let i=new Uint8Array(16);if(typeof crypto<"u"&&typeof crypto.getRandomValues=="function")crypto.getRandomValues(i);else for(let t=0;t<16;t++)i[t]=Math.floor(Math.random()*256);i[6]=i[6]&15|64,i[8]=i[8]&63|128;let e=Array.from(i,t=>t.toString(16).padStart(2,"0")).join("");return`${e.slice(0,8)}-${e.slice(8,12)}-${e.slice(12,16)}-${e.slice(16,20)}-${e.slice(20)}`}var g=class{config;eventListeners=new Map;sessionId=null;modalElement=null;webAppUrl;constructor(e){if(!e.apiKey)throw new Error("apiKey is required");if(!e.projectId)throw new Error("projectId is required");if(!e.redirectUrl)throw new Error("redirectUrl is required");m(e.redirectUrl,"redirectUrl");let t=e.webAppUrl||y;m(t,"webAppUrl"),this.config=e,this.webAppUrl=t.replace(/\/$/,"")}on(e,t){return this.eventListeners.has(e)||this.eventListeners.set(e,[]),this.eventListeners.get(e).push(t),this}off(e,t){let n=this.eventListeners.get(e);if(n){let r=n.indexOf(t);r>-1&&n.splice(r,1)}return this}emit(e,t){(this.eventListeners.get(e)||[]).forEach(r=>{try{r(t)}catch(d){console.error(`Error in ${e} handler:`,d)}})}buildVerificationUrl(e){let t=new URLSearchParams({returnUrl:this.config.redirectUrl,projectId:this.config.projectId,apiKey:this.config.apiKey});return`${this.webAppUrl}/verify/${e}?${t.toString()}`}createModal(e){if(this.modalElement)return;if(!document.getElementById("sv-geist-font")){let l=document.createElement("link");l.id="sv-geist-font",l.rel="stylesheet",l.href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500&display=swap",document.head.appendChild(l)}let t="'Geist', ui-sans-serif, system-ui, -apple-system, sans-serif",n=document.createElement("div");n.setAttribute("role","dialog"),n.setAttribute("aria-modal","true"),n.setAttribute("aria-labelledby","sebeverify-modal-title"),n.style.cssText=`
-      position: fixed; inset: 0; z-index: 9999;
-      display: flex; align-items: center; justify-content: center; padding: 16px;
-      background: rgba(14,19,34,0.5);
-      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-      font-family: ${t};
-      -webkit-font-smoothing: antialiased;
-    `;let r=document.createElement("div");r.style.cssText=`
-      background: #FAFAF6;
-      background-image: radial-gradient(ellipse 90% 50% at 50% -5%, rgba(44,91,255,0.07) 0%, transparent 70%);
-      border-radius: 26px;
-      padding: 32px 28px 28px;
-      width: 100%; max-width: 400px;
-      box-shadow: 0 1px 0 rgba(14,19,34,0.02), 0 24px 48px -12px rgba(14,19,34,0.22);
-      border: 1px solid #E7E6E0;
-      text-align: center;
-    `;let d=document.createElement("div");d.style.cssText=`
-      width: 72px; height: 72px; border-radius: 50%;
-      background: #ECF0FF;
-      display: flex; align-items: center; justify-content: center;
-      margin: 0 auto 20px;
-    `,d.innerHTML='<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#2C5BFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>';let s=document.createElement("h2");s.id="sebeverify-modal-title",s.style.cssText=`
-      margin: 0 0 8px; padding: 0;
-      font-size: 22px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2;
-      color: #0E1322; font-family: ${t};
-    `,s.textContent="Identity Verification";let c=document.createElement("p");c.style.cssText=`
-      margin: 0 0 24px; padding: 0;
-      font-size: 14px; line-height: 1.55; color: #8B8F9C; font-family: ${t};
-    `,c.textContent="Verify your identity to continue. You'll need your ID document and a selfie \u2014 takes about 2 minutes.";let p=document.createElement("div");p.style.cssText=`
-      display: flex; align-items: center; gap: 8px;
-      background: #FFFFFF; border: 1px solid #E7E6E0; border-radius: 12px;
-      padding: 11px 14px; margin-bottom: 20px; text-align: left;
-      box-shadow: 0 1px 0 rgba(14,19,34,0.02), 0 4px 8px -4px rgba(14,19,34,0.08);
-    `,p.innerHTML=`
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2C5BFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-      <span style="font-size:13px;color:#4B5063;font-family:${t};">ID document &amp; selfie \xB7 ~2 min</span>
-    `;let a=document.createElement("a");a.href=e,a.style.cssText=`
-      display: flex; align-items: center; justify-content: space-between;
-      height: 56px; padding: 0 20px; margin-bottom: 10px;
-      background: #2C5BFF; color: #fff; text-decoration: none;
-      border-radius: 18px; font-family: ${t};
-      font-size: 15px; font-weight: 600; letter-spacing: -0.01em;
-      box-shadow: 0 4px 16px rgba(44,91,255,0.3);
-      transition: background 0.15s;
-    `,a.innerHTML=`
-      <span>Start Verification</span>
-      <span style="
-        display:flex;align-items:center;justify-content:center;
-        width:32px;height:32px;border-radius:12px;
-        background:rgba(255,255,255,0.2);flex-shrink:0;
-      ">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-      </span>
-    `,a.addEventListener("mouseover",()=>{a.style.background="#0F36D9"}),a.addEventListener("mouseout",()=>{a.style.background="#2C5BFF"});let o=document.createElement("button");o.type="button",o.textContent="Cancel",o.style.cssText=`
-      display: flex; align-items: center; justify-content: center;
-      width: 100%; height: 40px; margin-bottom: 20px;
-      background: transparent; border: none;
-      color: #8B8F9C; font-family: ${t};
-      font-size: 13px; font-weight: 500; cursor: pointer;
-      transition: color 0.15s;
-    `,o.addEventListener("mouseover",()=>{o.style.color="#4B5063"}),o.addEventListener("mouseout",()=>{o.style.color="#8B8F9C"});let f=document.createElement("div");f.style.cssText=`
-      padding-top: 16px; border-top: 1px solid #E7E6E0;
-      display: flex; align-items: center; justify-content: center; gap: 6px;
-    `,f.innerHTML=`
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#C2C5CE" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-      <span style="font-size:11px;color:#C2C5CE;font-family:'Geist Mono',ui-monospace,monospace;font-weight:500;letter-spacing:0.04em;text-transform:uppercase;">Secured by SebeVerify</span>
-    `,r.append(d,s,c,p,a,o,f),n.appendChild(r);let u=()=>{this.closeModal(),this.emit("cancelled")};o.addEventListener("click",u),n.addEventListener("click",l=>{l.target===n&&u()});let h=l=>{l.key==="Escape"&&u()};document.addEventListener("keydown",h),n.__cleanup=()=>{document.removeEventListener("keydown",h)},document.body.appendChild(n),this.modalElement=n}closeModal(){if(!this.modalElement)return;let e=this.modalElement.__cleanup;e&&e(),this.modalElement.remove(),this.modalElement=null}isMobile(){return typeof window>"u"?!1:/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)}async start(){try{this.emit("started");let e=x();if(this.sessionId=e,this.config.registerSessionUrl){let n=await fetch(this.config.registerSessionUrl,{method:"POST",headers:{"Content-Type":"application/json"},credentials:"include",body:JSON.stringify({sessionId:e})});if(!n.ok){let r=await n.json().catch(()=>({}));throw new Error(r.error??`Session registration failed (${n.status})`)}}let t=this.buildVerificationUrl(e);if(this.isMobile()){window.location.href=t,this.emit("mobile_opened");return}this.createModal(t)}catch(e){this.closeModal();let t=e instanceof Error?e.message:"Unknown error";throw this.emit("error",new Error(t)),e}}destroy(){this.closeModal(),this.eventListeners.clear(),this.sessionId=null}};function b(i){return new g(i)}async function v(i){let e=i.documentType||"national-id",t=i.documentId||`user_${Date.now()}_${Math.random().toString(36).slice(2,11)}`,n=`${i.backendUrl}/projects/${i.projectId}/verification/session/start`,r=await fetch(n,{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":i.apiKey},body:JSON.stringify({document_type:e,document_id:t})});if(!r.ok){let s=await r.json().catch(()=>({detail:"Failed to create verification session"})),c=typeof s?.detail=="string"?s.detail:JSON.stringify(s?.detail??s);throw new Error(`${c||"Failed to create verification session"} (${r.status})`)}return{sessionId:(await r.json()).session_id,backendUrl:i.backendUrl,projectId:i.projectId}}export{g as SebeVerifySDK,v as createVerificationSession,b as default};
+var k="https://sebe-verify-sdk.vercel.app";function y(s,e){let t;try{t=new URL(s)}catch{throw new Error(`${e} must be an absolute http(s) URL, got "${s}"`)}if(t.protocol!=="http:"&&t.protocol!=="https:")throw new Error(`${e} must be an http(s) URL, got "${t.protocol}"`)}var v="svsdk-styles",l=(s,e=20,t=2)=>`<svg width="${e}" height="${e}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${t}" stroke-linecap="round" stroke-linejoin="round">${s}</svg>`,x=l('<path d="M18 6 6 18M6 6l12 12"/>',18),w=l('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',26,1.75),E=l('<rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M5 16c.6-1.4 1.7-2 3-2s2.4.6 3 2M14 10h5M14 13h3"/>',19,1.75),I=l('<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/>',19,1.75),T=l('<path d="M5 12h14M12 5l7 7-7 7"/>',18,2.4),M=l('<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',12,2);function S(){if(document.getElementById(v))return;let s=document.createElement("style");s.id=v,s.textContent=`
+.svsdk-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(14,19,34,.5);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:svsdk-fade .2s ease-out both}
+.svsdk-dialog,.svsdk-dialog *{box-sizing:border-box;margin:0;padding:0;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;letter-spacing:normal;text-transform:none;line-height:normal}
+.svsdk-dialog{position:relative;width:100%;max-width:400px;max-height:calc(100vh - 32px);overflow:auto;padding:32px 28px 20px;border-radius:24px;background:#fff;color:#0E1322;text-align:center;box-shadow:0 1px 2px rgba(14,19,34,.06),0 24px 48px -16px rgba(14,19,34,.35);animation:svsdk-in .28s cubic-bezier(.2,.8,.2,1) both}
+.svsdk-close{position:absolute;top:14px;right:14px;display:flex;align-items:center;justify-content:center;width:36px;height:36px;border:none;border-radius:50%;background:transparent;color:#636878;cursor:pointer;transition:background .15s,color .15s}
+.svsdk-close:hover{background:#EFEEEA;color:#0E1322}
+.svsdk-badge{display:flex;align-items:center;justify-content:center;width:56px;height:56px;margin:0 auto 18px;border-radius:16px;background:#fff;border:1px solid #E4E3DD;box-shadow:0 1px 0 rgba(14,19,34,.05),inset 0 -1px 0 rgba(14,19,34,.04);color:#0E1322}
+.svsdk-title{font-size:22px;font-weight:650;letter-spacing:-.02em;line-height:1.2;margin-bottom:8px}
+.svsdk-desc{font-size:15px;line-height:1.5;color:#636878;margin-bottom:22px}
+.svsdk-list{list-style:none;text-align:left;border:1px solid #E4E3DD;border-radius:16px;margin-bottom:22px;overflow:hidden}
+.svsdk-list li{display:flex;align-items:center;gap:12px;padding:12px 14px}
+.svsdk-list li+li{border-top:1px solid #EDECE7}
+.svsdk-list strong{display:block;font-size:14.5px;font-weight:600;color:#0E1322}
+.svsdk-list small{display:block;margin-top:2px;font-size:13px;color:#636878}
+.svsdk-tile{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:38px;height:38px;border-radius:11px;background:#fff;border:1px solid #E4E3DD;box-shadow:0 1px 0 rgba(14,19,34,.05),inset 0 -1px 0 rgba(14,19,34,.04);color:#0E1322}
+.svsdk-cta{display:flex;align-items:center;justify-content:center;gap:8px;height:52px;border-radius:14px;background:#2C5BFF;color:#fff!important;text-decoration:none!important;font-size:16px;font-weight:600;box-shadow:0 1px 2px rgba(14,19,34,.14),inset 0 1px 0 rgba(255,255,255,.14);transition:background .15s,transform .12s}
+.svsdk-cta span{display:flex}
+.svsdk-cta:hover{background:#1A43E0}
+.svsdk-cta:active{transform:scale(.985)}
+.svsdk-secondary{display:block;width:100%;height:44px;margin-top:6px;border:none;border-radius:12px;background:transparent;color:#3F4456;font-size:15px;font-weight:500;cursor:pointer;transition:background .15s}
+.svsdk-secondary:hover{background:#F3F3F0}
+.svsdk-dialog :focus-visible{outline:2px solid #2C5BFF;outline-offset:2px}
+.svsdk-foot{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:14px;padding-top:14px;border-top:1px solid #EDECE7;font-size:12px;color:#636878}
+.svsdk-foot strong{font-weight:600}
+@keyframes svsdk-fade{from{opacity:0}to{opacity:1}}
+@keyframes svsdk-in{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.svsdk-overlay,.svsdk-dialog{animation:none}}
+`,document.head.appendChild(s)}var u=class{config;eventListeners=new Map;sessionId=null;modalElement=null;webAppUrl;constructor(e){if(!e.projectId)throw new Error("projectId is required");if(!e.redirectUrl)throw new Error("redirectUrl is required");y(e.redirectUrl,"redirectUrl");let t=e.webAppUrl||k;y(t,"webAppUrl"),this.config=e,this.webAppUrl=t.replace(/\/$/,"")}on(e,t){return this.eventListeners.has(e)||this.eventListeners.set(e,[]),this.eventListeners.get(e).push(t),this}off(e,t){let r=this.eventListeners.get(e);if(r){let o=r.indexOf(t);o>-1&&r.splice(o,1)}return this}emit(e,t){(this.eventListeners.get(e)||[]).forEach(o=>{try{o(t)}catch(i){console.error(`Error in ${e} handler:`,i)}})}buildVerificationUrl(e){let t=new URLSearchParams({returnUrl:this.config.redirectUrl,projectId:this.config.projectId,clientToken:e.clientToken,documentType:e.documentType});return`${this.webAppUrl}/verify/${encodeURIComponent(e.sessionId)}?${t.toString()}`}createModal(e){if(this.modalElement)return;S();let t=document.createElement("div");t.className="svsdk-overlay";let r=document.createElement("div");r.className="svsdk-dialog",r.setAttribute("role","dialog"),r.setAttribute("aria-modal","true"),r.setAttribute("aria-labelledby","svsdk-title"),r.setAttribute("aria-describedby","svsdk-desc"),r.innerHTML=`
+      <button type="button" class="svsdk-close" aria-label="Close">${x}</button>
+      <div class="svsdk-badge" aria-hidden="true">${w}</div>
+      <h2 id="svsdk-title" class="svsdk-title">Verify your identity</h2>
+      <p id="svsdk-desc" class="svsdk-desc">To continue, we need to confirm it's really you. It takes about 2 minutes.</p>
+      <ul class="svsdk-list" aria-label="What you'll need">
+        <li><span class="svsdk-tile" aria-hidden="true">${E}</span><span><strong>Your ID document</strong><small>National ID card or passport</small></span></li>
+        <li><span class="svsdk-tile" aria-hidden="true">${I}</span><span><strong>A quick selfie</strong><small>To match you with your ID</small></span></li>
+      </ul>
+      <a class="svsdk-cta">Continue<span aria-hidden="true">${T}</span></a>
+      <button type="button" class="svsdk-secondary">Not now</button>
+      <p class="svsdk-foot">${M}<span>Secured by <strong>SebeVerify</strong></span></p>
+    `;let o=r.querySelector(".svsdk-cta");o.href=e;let i=r.querySelector(".svsdk-close"),a=r.querySelector(".svsdk-secondary");t.appendChild(r);let d=()=>{this.closeModal(),this.emit("cancelled")};i.addEventListener("click",d),a.addEventListener("click",d),t.addEventListener("click",n=>{n.target===t&&d()});let b=()=>Array.from(r.querySelectorAll("a[href], button:not([disabled])")),f=n=>{if(n.key==="Escape"){n.preventDefault(),d();return}if(n.key==="Tab"){let p=b(),h=p[0],m=p[p.length-1];n.shiftKey&&document.activeElement===h?(n.preventDefault(),m.focus()):!n.shiftKey&&document.activeElement===m&&(n.preventDefault(),h.focus())}};document.addEventListener("keydown",f);let c=document.activeElement,g=document.body.style.overflow;document.body.style.overflow="hidden",t.__cleanup=()=>{document.removeEventListener("keydown",f),document.body.style.overflow=g,c&&typeof c.focus=="function"&&c.focus()},document.body.appendChild(t),this.modalElement=t,o.focus({preventScroll:!0})}closeModal(){if(!this.modalElement)return;let e=this.modalElement.__cleanup;e&&e(),this.modalElement.remove(),this.modalElement=null}isMobile(){return typeof window>"u"?!1:/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)}async start(e){try{if(!e)throw new Error("start() needs a session. Create one on your server with createVerificationSession() and pass it to start(session).");if(!e.sessionId)throw new Error("session.sessionId is required");if(!e.clientToken)throw new Error("session.clientToken is required");if(e.documentType!=="national-id"&&e.documentType!=="passport")throw new Error(`session.documentType must be "national-id" or "passport", got "${e.documentType}"`);this.emit("started"),this.sessionId=e.sessionId;let t=this.buildVerificationUrl(e);if(this.isMobile()){window.location.href=t,this.emit("mobile_opened");return}this.createModal(t)}catch(t){this.closeModal();let r=t instanceof Error?t.message:"Unknown error";throw this.emit("error",new Error(r)),t}}destroy(){this.closeModal(),this.eventListeners.clear(),this.sessionId=null}};function C(s){return new u(s)}async function U(s){if(typeof window<"u"&&typeof document<"u"&&console.warn("[SebeVerify] createVerificationSession() runs in a browser. It needs your secret API key, so call it from your server and send only the result to the browser."),!s.apiKey)throw new Error("apiKey is required");if(!s.projectId)throw new Error("projectId is required");if(!s.backendUrl)throw new Error("backendUrl is required");let e=s.documentType||"national-id",t=s.backendUrl.replace(/\/$/,""),r=`${t}/projects/${encodeURIComponent(s.projectId)}/verification/session/start`,o=await fetch(r,{method:"POST",headers:{"Content-Type":"application/json","X-API-Key":s.apiKey},body:JSON.stringify({document_type:e})});if(!o.ok){let a=await o.json().catch(()=>({detail:"Failed to create verification session"})),d=typeof a?.detail=="string"?a.detail:JSON.stringify(a?.detail??a);throw new Error(`${d||"Failed to create verification session"} (${o.status})`)}let i=await o.json();if(!i.client_token)throw new Error("The SebeVerify API did not return a client_token. It is too old for this SDK version.");return{sessionId:i.session_id,clientToken:i.client_token,documentType:i.document_type??e,expiresAt:i.expires_at??"",backendUrl:t,projectId:s.projectId}}export{u as SebeVerifySDK,U as createVerificationSession,C as default};

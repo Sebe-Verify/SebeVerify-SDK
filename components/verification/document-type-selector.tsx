@@ -38,11 +38,17 @@ function DocArt({ type }: { type: DocumentType }) {
 
 export function DocumentTypeSelector() {
   const documentType = useVerificationStore((s) => s.documentType)
+  const lockedDocumentType = useVerificationStore((s) => s.lockedDocumentType)
   const setDocumentType = useVerificationStore((s) => s.setDocumentType)
   const setStep = useVerificationStore((s) => s.setStep)
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([])
 
-  const selected: DocumentType = documentType ?? "national_id"
+  // When the merchant's server started the session, the API already fixed the
+  // document type, so only that one is offered.
+  const options = lockedDocumentType
+    ? DOCUMENT_TYPES.filter((d) => d.type === lockedDocumentType)
+    : DOCUMENT_TYPES
+  const selected: DocumentType = lockedDocumentType ?? documentType ?? "national_id"
 
   const handleContinue = () => {
     setDocumentType(selected)
@@ -54,8 +60,8 @@ export function DocumentTypeSelector() {
     const delta = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0
     if (!delta) return
     e.preventDefault()
-    const next = (index + delta + DOCUMENT_TYPES.length) % DOCUMENT_TYPES.length
-    setDocumentType(DOCUMENT_TYPES[next].type)
+    const next = (index + delta + options.length) % options.length
+    setDocumentType(options[next].type)
     optionRefs.current[next]?.focus()
   }
 
@@ -66,7 +72,7 @@ export function DocumentTypeSelector() {
         <p className="sv-lede mb-6">Use an original document, not a photocopy or a photo of a screen.</p>
 
         <div role="radiogroup" aria-label="Document type" className="flex flex-col gap-3">
-          {DOCUMENT_TYPES.map(({ type, label, detail }, i) => {
+          {options.map(({ type, label, detail }, i) => {
             const isSelected = selected === type
             return (
               <button

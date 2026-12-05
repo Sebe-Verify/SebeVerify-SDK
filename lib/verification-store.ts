@@ -4,6 +4,11 @@ import {
   apiUpdateMockSession,
   isMockSessionId,
 } from "@/lib/mock-api-client";
+import {
+  parseHostedAuth,
+  toBackendDocumentType,
+  uploadAuthHeaders,
+} from "@/lib/hosted-session";
 
 export type VerificationStep =
   | "intro"
@@ -18,11 +23,6 @@ export type VerificationStep =
   | "error";
 
 export type DocumentType = "passport" | "national_id";
-
-const BACKEND_DOC_TYPE: Record<DocumentType, string> = {
-  passport: "passport",
-  national_id: "national-id",
-};
 
 export interface VerificationData {
   sessionId: string | null;
@@ -51,9 +51,14 @@ interface VerificationState {
 
   // SDK config (set from verify page query params)
   projectId: string | null;
-  apiKey: string | null;
+  // Short-lived token for this one session, made by the merchant's server.
+  // Sent as X-Session-Token on upload.
+  clientToken: string | null;
+  // Set when the merchant's server started the session: the API fixed the
+  // document type then, so the user can't pick another one.
+  lockedDocumentType: DocumentType | null;
 
-  // Set once when doc type is selected; sent to backend for session start and upload
+  // Set once when doc type is selected; sent with the upload
   documentId: string | null;
   // session_id returned by backend /verification/session/start
   backendSessionId: string | null;
@@ -71,7 +76,8 @@ interface VerificationState {
   setError: (message: string) => void;
   setApiConfig: (config: {
     projectId?: string;
-    apiKey?: string;
+    clientToken?: string;
+    lockedDocumentType?: DocumentType | null;
   }) => void;
   getVerificationData: () => VerificationData;
   submitVerification: () => Promise<void>;
@@ -110,7 +116,8 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
   errorDebug: null,
   isSubmitting: false,
   projectId: null,
-  apiKey: null,
+  clientToken: null,
+  lockedDocumentType: null,
   documentId: null,
   backendSessionId: null,
   requestId: null,
@@ -119,8 +126,10 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
 
   setStep: (step) => set({ currentStep: step }),
 
-  setDocumentType: (type) => {
+  setDocumentType: (requested) => {
     const existing = get().documentId;
+    // The session's document type is fixed by the API, so ignore other picks.
+    const type = get().lockedDocumentType ?? requested;
     set({
       documentType: type,
       // Generate once; stable across the whole verification attempt
@@ -165,10 +174,12 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
   setError: (message) =>
     set({ errorMessage: message, errorDebug: null, currentStep: "error", isSubmitting: false }),
 
-  setApiConfig: ({ projectId, apiKey }) => {
+  setApiConfig: ({ projectId, clientToken, lockedDocumentType }) => {
     set({
       projectId: projectId || null,
-      apiKey: apiKey || null,
+      clientToken: clientToken || null,
+      lockedDocumentType: lockedDocumentType ?? null,
+      ...(lockedDocumentType ? { documentType: lockedDocumentType } : {}),
     });
   },
 
@@ -198,49 +209,33 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
     const state = get();
     let sid = state.sessionId;
 
-    const hasProjectMode = Boolean(state.projectId && state.apiKey);
+    const auth = parseHostedAuth({
+      projectId: state.projectId,
+      sessionId: sid,
+      clientToken: state.clientToken,
+    });
+    const hasProjectMode = auth.kind !== "none";
 
     try {
-      if (hasProjectMode) {
-        // hasProjectMode guarantees these are non-null
+      if (auth.kind === "session-token") {
         const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
-        const projectId = state.projectId!;
-        const apiKey = state.apiKey!;
+        const projectId = auth.projectId;
 
         if (!state.frontImage || !state.selfieImage) {
           throw new Error("Captured images are missing — front document and selfie are required");
         }
 
-        const backendDocType = BACKEND_DOC_TYPE[state.documentType ?? "national_id"];
+        const backendDocType = toBackendDocumentType(
+          state.lockedDocumentType ?? state.documentType ?? "national_id",
+        );
         const docId = state.documentId ?? crypto.randomUUID();
 
-        // 1. Create a backend verification session (required before image upload)
-        const sessionRes = await fetch(
-          `${backendUrl}/projects/${projectId}/verification/session/start`,
-          {
-            method: "POST",
-            headers: {
-              "X-API-Key": apiKey,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              document_type: backendDocType,
-              document_id: docId,
-              ...(sid ? { session_id: sid } : {}),
-            }),
-            signal,
-          },
-        );
-        if (!sessionRes.ok) {
-          const body = await sessionRes.text();
-          throw new Error(extractApiError(body, sessionRes.status, "Unable to start verification session"));
-        }
-        const { session_id: backendSessionId } = (await sessionRes.json()) as {
-          session_id: string;
-        };
+        // The merchant's server started the session and gave us its token,
+        // so the browser never calls session/start and never sees an API key.
+        const backendSessionId = auth.sessionId;
         set({ backendSessionId });
 
-        // 2. Upload images + liveness frames
+        // Upload images + liveness frames
         let formData: FormData;
         try {
           formData = buildFormData(state, backendDocType, docId);
@@ -256,7 +251,7 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
         try {
           submitRes = await fetch(uploadUrl, {
             method: "POST",
-            headers: { "X-API-Key": apiKey },
+            headers: uploadAuthHeaders(auth),
             body: formData,
             signal,
           });
@@ -367,7 +362,8 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
       errorDebug: null,
       isSubmitting: false,
       projectId: null,
-      apiKey: null,
+      clientToken: null,
+      lockedDocumentType: null,
       documentId: null,
       backendSessionId: null,
       requestId: null,
@@ -375,14 +371,15 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
   },
 
   // Partial reset — clears captured images and flow state but keeps the API config
-  // (projectId, apiKey, sessionId) so a retry within the same session
+  // (projectId, clientToken, sessionId, locked document type) so a
+  // retry within the same session
   // stays in project mode instead of falling through to mock mode.
   resetFlow: () => {
     submissionAbortController?.abort();
     submissionAbortController = null;
     set((s) => ({
       currentStep: "intro",
-      documentType: null,
+      documentType: s.lockedDocumentType,
       frontImage: null,
       backImage: null,
       selfieImage: null,
@@ -394,10 +391,11 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
       documentId: null,
       backendSessionId: null,
       requestId: null,
-      // Preserve: sessionId, projectId, apiKey
+      // Preserve: sessionId, projectId, clientToken, lockedDocumentType
       sessionId: s.sessionId,
       projectId: s.projectId,
-      apiKey: s.apiKey,
+      clientToken: s.clientToken,
+      lockedDocumentType: s.lockedDocumentType,
     }));
   },
 
