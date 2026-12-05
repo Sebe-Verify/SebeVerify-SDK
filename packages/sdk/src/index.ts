@@ -1,25 +1,27 @@
 /**
  * SebeVerify Web SDK
- * Embeddable identity verification SDK for merchants
+ * Embeddable identity verification SDK for merchants.
+ *
+ * Safe flow (use this):
+ *   1. On YOUR SERVER, call `createVerificationSession()` with your secret API
+ *      key. It returns `sessionId`, `clientToken` and `documentType`.
+ *   2. Send only those values to the browser.
+ *   3. In the browser, call `init({ projectId, redirectUrl }).start(session)`.
+ *
+ * The browser never sees your API key. The client token works only for that
+ * one session and expires with it.
  */
 
 const DEFAULT_WEB_APP_URL = "https://sebe-verify-sdk.vercel.app";
 
+export type VerificationDocumentType = "national-id" | "passport";
+
 export interface SebeVerifyConfig {
-  apiKey: string;
   projectId: string;
   /** Where to send the user after verification finishes (absolute http/https URL) */
   redirectUrl: string;
   /** Override the SebeVerify-hosted web app URL (only needed for self-host / dev / staging) */
   webAppUrl?: string;
-  /**
-   * Absolute URL the SDK will POST `{ sessionId }` to before opening the
-   * verification flow. Use this to register the session on your backend so
-   * webhooks can be linked back to the current user. The request includes
-   * browser cookies (credentials: "include"), so any session-cookie auth on
-   * your endpoint works automatically.
-   */
-  registerSessionUrl?: string;
 }
 
 export interface SebeVerifyResult {
@@ -31,6 +33,19 @@ export interface SebeVerifyResult {
     message: string;
   };
   requestId?: string;
+}
+
+/**
+ * What `start()` needs from the session your server created with
+ * `createVerificationSession()`. You can pass that whole result: it holds no
+ * secrets.
+ */
+export interface VerificationSessionHandle {
+  sessionId: string;
+  /** Short-lived token for this one session. Safe to give to the browser. */
+  clientToken: string;
+  /** The document type the session was started with. The user can't change it. */
+  documentType: VerificationDocumentType;
 }
 
 type EventType = "started" | "mobile_opened" | "error" | "cancelled";
@@ -46,23 +61,6 @@ function assertAbsoluteHttpUrl(value: string, field: string): void {
   if (u.protocol !== "http:" && u.protocol !== "https:") {
     throw new Error(`${field} must be an http(s) URL, got "${u.protocol}"`);
   }
-}
-
-function generateUuid(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  // RFC4122 v4 fallback for browsers without crypto.randomUUID (Safari < 15.4)
-  const bytes = new Uint8Array(16);
-  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
-  }
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 type ModalElement = HTMLDivElement & { __cleanup?: () => void };
@@ -127,7 +125,6 @@ class SebeVerifySDK {
   private webAppUrl: string;
 
   constructor(config: SebeVerifyConfig) {
-    if (!config.apiKey) throw new Error("apiKey is required");
     if (!config.projectId) throw new Error("projectId is required");
     if (!config.redirectUrl) throw new Error("redirectUrl is required");
     assertAbsoluteHttpUrl(config.redirectUrl, "redirectUrl");
@@ -167,13 +164,14 @@ class SebeVerifySDK {
     });
   }
 
-  private buildVerificationUrl(sessionId: string): string {
+  private buildVerificationUrl(session: VerificationSessionHandle): string {
     const qs = new URLSearchParams({
       returnUrl: this.config.redirectUrl,
       projectId: this.config.projectId,
-      apiKey: this.config.apiKey,
+      clientToken: session.clientToken,
+      documentType: session.documentType,
     });
-    return `${this.webAppUrl}/verify/${sessionId}?${qs.toString()}`;
+    return `${this.webAppUrl}/verify/${encodeURIComponent(session.sessionId)}?${qs.toString()}`;
   }
 
   private createModal(verificationUrl: string): void {
@@ -279,29 +277,29 @@ class SebeVerifySDK {
     );
   }
 
-  async start(): Promise<void> {
+  /**
+   * Opens the verification flow for a session your server made with
+   * `createVerificationSession()`.
+   */
+  async start(session: VerificationSessionHandle): Promise<void> {
     try {
-      this.emit("started");
-
-      const sessionId = generateUuid();
-      this.sessionId = sessionId;
-
-      if (this.config.registerSessionUrl) {
-        const res = await fetch(this.config.registerSessionUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ sessionId }),
-        });
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({})) as { error?: string };
-          throw new Error(
-            body.error ?? `Session registration failed (${res.status})`,
-          );
-        }
+      if (!session) {
+        throw new Error(
+          "start() needs a session. Create one on your server with createVerificationSession() and pass it to start(session).",
+        );
+      }
+      if (!session.sessionId) throw new Error("session.sessionId is required");
+      if (!session.clientToken) throw new Error("session.clientToken is required");
+      if (session.documentType !== "national-id" && session.documentType !== "passport") {
+        throw new Error(
+          `session.documentType must be "national-id" or "passport", got "${session.documentType}"`,
+        );
       }
 
-      const verificationUrl = this.buildVerificationUrl(sessionId);
+      this.emit("started");
+      this.sessionId = session.sessionId;
+
+      const verificationUrl = this.buildVerificationUrl(session);
 
       if (this.isMobile()) {
         window.location.href = verificationUrl;
@@ -332,20 +330,38 @@ export default function init(config: SebeVerifyConfig): SebeVerifySDK {
 export { SebeVerifySDK };
 
 /**
- * Optional server-side helper for Next.js API routes that want to bootstrap a
- * backend session before redirecting the user. Most merchants don't need this —
- * the embedded SDK handles session creation automatically.
+ * SERVER ONLY. Starts a verification session for one end user.
+ *
+ * Call this from your own server (an API route, a controller), never from
+ * browser code: it needs your secret API key. Then send the result to the
+ * browser and pass it to `start(session)`. The result holds no secrets: the
+ * `clientToken` only works for this one session and expires with it.
+ *
+ * ```ts
+ * // On your server
+ * const session = await createVerificationSession({
+ *   apiKey: process.env.SEBEVERIFY_API_KEY!,
+ *   projectId: process.env.SEBEVERIFY_PROJECT_ID!,
+ *   backendUrl: "https://api.sebeverify.com",
+ *   documentType: "national-id",
+ * });
+ * // Save session.sessionId next to your user, so you can match the webhook.
+ * return Response.json(session);
+ * ```
  */
 export interface CreateVerificationSessionOptions {
+  /** Your secret API key. Keep it on your server. */
   apiKey: string;
   projectId: string;
+  /** SebeVerify API base URL. */
   backendUrl: string;
-  documentType?: string;
-  documentId?: string;
+  /** Which document the user will show. Fixed for the whole session. Default: "national-id". */
+  documentType?: VerificationDocumentType;
 }
 
-export interface CreateVerificationSessionResult {
-  sessionId: string;
+export interface CreateVerificationSessionResult extends VerificationSessionHandle {
+  /** When the session (and its client token) stops working, as an ISO date. */
+  expiresAt: string;
   backendUrl: string;
   projectId: string;
 }
@@ -353,12 +369,19 @@ export interface CreateVerificationSessionResult {
 export async function createVerificationSession(
   config: CreateVerificationSessionOptions,
 ): Promise<CreateVerificationSessionResult> {
-  const documentType = config.documentType || "national-id";
-  const documentId =
-    config.documentId ||
-    `user_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+  if (typeof window !== "undefined" && typeof document !== "undefined") {
+    console.warn(
+      "[SebeVerify] createVerificationSession() runs in a browser. It needs your secret API key, " +
+        "so call it from your server and send only the result to the browser.",
+    );
+  }
+  if (!config.apiKey) throw new Error("apiKey is required");
+  if (!config.projectId) throw new Error("projectId is required");
+  if (!config.backendUrl) throw new Error("backendUrl is required");
 
-  const url = `${config.backendUrl}/projects/${config.projectId}/verification/session/start`;
+  const documentType: VerificationDocumentType = config.documentType || "national-id";
+  const backendUrl = config.backendUrl.replace(/\/$/, "");
+  const url = `${backendUrl}/projects/${encodeURIComponent(config.projectId)}/verification/session/start`;
 
   const response = await fetch(url, {
     method: "POST",
@@ -366,10 +389,7 @@ export async function createVerificationSession(
       "Content-Type": "application/json",
       "X-API-Key": config.apiKey,
     },
-    body: JSON.stringify({
-      document_type: documentType,
-      document_id: documentId,
-    }),
+    body: JSON.stringify({ document_type: documentType }),
   });
 
   if (!response.ok) {
@@ -385,11 +405,25 @@ export async function createVerificationSession(
     );
   }
 
-  const data = (await response.json()) as { session_id: string };
+  const data = (await response.json()) as {
+    session_id: string;
+    client_token?: string | null;
+    document_type?: VerificationDocumentType;
+    expires_at?: string;
+  };
+
+  if (!data.client_token) {
+    throw new Error(
+      "The SebeVerify API did not return a client_token. It is too old for this SDK version.",
+    );
+  }
 
   return {
     sessionId: data.session_id,
-    backendUrl: config.backendUrl,
+    clientToken: data.client_token,
+    documentType: data.document_type ?? documentType,
+    expiresAt: data.expires_at ?? "",
+    backendUrl,
     projectId: config.projectId,
   };
 }

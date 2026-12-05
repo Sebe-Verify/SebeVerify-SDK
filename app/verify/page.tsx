@@ -7,7 +7,8 @@ type SearchParams = {
   returnUrl?: string
   return_url?: string
   projectId?: string
-  apiKey?: string
+  clientToken?: string
+  documentType?: string
 }
 
 export default async function VerifyPage({
@@ -22,7 +23,8 @@ export default async function VerifyPage({
     sessionId: params.session,
     returnUrl: params.returnUrl || params.return_url,
     projectId: params.projectId,
-    apiKey: params.apiKey,
+    clientToken: params.clientToken,
+    documentType: params.documentType,
   })
 
   return (

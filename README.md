@@ -30,6 +30,50 @@ This project has been heavily restructured into a **Root Workspace Monorepo** us
 
 ---
 
+## 🔐 Merchant Integration: Start Sessions on Your Server
+
+The merchant's secret API key must never reach a browser. So a verification has two parts:
+
+1. **Your server** calls `createVerificationSession` with the API key. It gets back `sessionId`, `clientToken` and `documentType`.
+2. **Your browser code** calls `start(session)` with that result. The hosted page gets only the `clientToken`.
+
+The `clientToken` works for one session and expires with it. The hosted page sends it as the `X-Session-Token` header when it uploads the photos. It never calls `session/start` and never sees an API key.
+
+```javascript
+// On your server (an API route)
+import { createVerificationSession } from 'sebeverify-sdk';
+
+export async function POST() {
+  const session = await createVerificationSession({
+    apiKey: process.env.SEBEVERIFY_API_KEY,   // secret: server only
+    projectId: process.env.SEBEVERIFY_PROJECT_ID,
+    backendUrl: 'https://api.sebeverify.com',
+    documentType: 'national-id',              // or 'passport'
+  });
+  // Save session.sessionId with your user, to match the webhook later.
+  return Response.json(session);               // no secrets in here
+}
+```
+
+```javascript
+// In the browser
+import SebeVerify from 'sebeverify-sdk';
+
+const verifier = SebeVerify({
+  projectId: 'your-project-uuid',
+  redirectUrl: 'https://yourdomain.com/dashboard',
+});
+
+const session = await fetch('/api/verification-session', { method: 'POST' }).then((r) => r.json());
+await verifier.start(session);
+```
+
+The session's document type is fixed when it starts. The hosted page only offers that document to the user.
+
+Full guide: [Session Token Flow](./docs/SESSION_TOKEN_FLOW.md).
+
+---
+
 ## 🛠️ Developer Setup & Commands
 
 ### Running Locally
@@ -39,7 +83,15 @@ pnpm install
 pnpm run dev
 ```
 
+*Mock mode:* opening `/verify` without a session token runs the flow against a fake in-memory backend. This only works in `next dev`, or when `NEXT_PUBLIC_ENABLE_MOCK_MODE=true`. In any other build, such a link shows "This link doesn't work", and the `/api/mock/*` routes answer 404. Never set the flag on a real deployment: the page would say "submitted" without sending anything.
+
 *Note: For testing on external mobile devices over local Wi-Fi, ensure your phone's IP address (e.g., `192.168.1.3`) is added to `allowedDevOrigins` in `next.config.mjs` to bypass Next.js 15 dev-security blocks.*
+
+### Running the Tests
+Unit tests use Node's built-in test runner (Node 22.18 or newer runs TypeScript directly):
+```bash
+pnpm test
+```
 
 ### Publishing the SDK
 To build and publish the Merchant SDK independently:
@@ -52,6 +104,7 @@ npm publish
 
 ## 📂 Documentation Archive
 All legacy architecture notes, specific technical blueprints, and the original production guides have been consolidated neatly into the `/docs/` folder.
+*   [Session Token Flow](./docs/SESSION_TOKEN_FLOW.md)
 *   [Production Guide](./docs/PRODUCTION_GUIDE.md)
 *   [SDK Architecture Drafts](./docs/SEBEVERIFY_SDK_ARCHITECTURE.md)
 *   [Original Scaffolding Readme](./docs/OLD_README.md)

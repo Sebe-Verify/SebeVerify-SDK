@@ -8,7 +8,8 @@ type Props = {
     returnUrl?: string;
     return_url?: string;
     projectId?: string;
-    apiKey?: string;
+    clientToken?: string;
+    documentType?: string;
   }>;
 };
 
@@ -24,7 +25,8 @@ export default async function VerifySessionPage({
     sessionId,
     returnUrl: resolvedParams.returnUrl || resolvedParams.return_url,
     projectId: resolvedParams.projectId,
-    apiKey: resolvedParams.apiKey,
+    clientToken: resolvedParams.clientToken,
+    documentType: resolvedParams.documentType,
   });
 
   return (

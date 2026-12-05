@@ -4,6 +4,12 @@ import { useEffect, useState } from "react";
 import { VerificationFlow } from "@/components/verification/verification-flow";
 import { VerifyRouteGate } from "@/components/verification/verify-route-gate";
 import { useVerificationStore } from "@/lib/verification-store";
+import {
+  isInvalidLink,
+  isMockModeAllowed,
+  parseDocumentType,
+  parseHostedAuth,
+} from "@/lib/hosted-session";
 
 function readQuery() {
   if (typeof window === "undefined")
@@ -11,14 +17,17 @@ function readQuery() {
       session: null as string | null,
       returnUrl: null as string | null,
       projectId: null as string | null,
-      apiKey: null as string | null,
+      clientToken: null as string | null,
+      documentType: null as string | null,
     };
   const params = new URLSearchParams(window.location.search);
   return {
     session: params.get("session"),
     returnUrl: params.get("returnUrl") || params.get("return_url"),
     projectId: params.get("projectId"),
-    apiKey: params.get("apiKey"),
+    // Short-lived token for this one session, made by the merchant's server.
+    clientToken: params.get("clientToken"),
+    documentType: params.get("documentType"),
   };
 }
 
@@ -69,6 +78,7 @@ export function VerifyPageClient({
   const setSessionId = useVerificationStore((state) => state.setSessionId);
   const setApiConfig = useVerificationStore((state) => state.setApiConfig);
   const reset = useVerificationStore((state) => state.reset);
+  const setStep = useVerificationStore((state) => state.setStep);
   const backendSessionId = useVerificationStore((state) => state.backendSessionId);
   const currentStep = useVerificationStore((state) => state.currentStep);
 
@@ -77,7 +87,8 @@ export function VerifyPageClient({
       session,
       returnUrl: r,
       projectId,
-      apiKey,
+      clientToken,
+      documentType,
     } = readQuery();
     const sid = sessionIdFromPath || session;
 
@@ -92,11 +103,19 @@ export function VerifyPageClient({
     }
 
     if (sid) setSessionId(sid);
+    const useToken = Boolean(clientToken && sid);
     setApiConfig({
       projectId: projectId || undefined,
-      apiKey: apiKey || undefined,
+      clientToken: useToken ? clientToken! : undefined,
+      // The API fixed the document type when the session was started.
+      lockedDocumentType: useToken ? parseDocumentType(documentType) : null,
     });
-  }, [sessionIdFromPath, reset, setApiConfig, setSessionId]);
+
+    // Without a session the photos can't go anywhere. Say so now, before the
+    // user takes them, instead of falling back to mock mode.
+    const auth = parseHostedAuth({ projectId, sessionId: sid, clientToken });
+    if (isInvalidLink(auth, isMockModeAllowed())) setStep("invalid-link");
+  }, [sessionIdFromPath, reset, setApiConfig, setSessionId, setStep]);
 
   // Auto-redirect as soon as upload completes. The merchant webhook arrives shortly
   // after; the merchant DB must have the backendSessionId before that happens.
@@ -137,6 +156,11 @@ export function VerifyPageClient({
       }
     }
   };
+
+  // A broken link stays broken on a phone, so don't offer the QR handoff.
+  if (currentStep === "invalid-link") {
+    return <VerificationFlow onComplete={handleComplete} onClose={handleClose} />;
+  }
 
   return (
     <VerifyRouteGate

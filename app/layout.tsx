@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 import { Geist, Geist_Mono } from 'next/font/google'
-import { Analytics } from '@vercel/analytics/next'
+import { SafeAnalytics } from '@/components/analytics'
 import './globals.css'
 
 const geist = Geist({
@@ -41,7 +41,7 @@ export default function RootLayout({
     <html lang="en" className={`${geist.variable} ${geistMono.variable}`}>
       <body className="font-sans antialiased">
         {children}
-        <Analytics />
+        <SafeAnalytics />
       </body>
     </html>
   )

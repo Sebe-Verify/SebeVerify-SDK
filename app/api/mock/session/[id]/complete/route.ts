@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { mockApiDisabled } from "@/app/api/mock/guard"
 import { completeSession, getSession } from "@/lib/mock-api"
 import fs from "fs/promises"
 import path from "path"
@@ -6,6 +7,8 @@ import path from "path"
 type RouteCtx = { params: Promise<{ id: string }> }
 
 export async function POST(_request: NextRequest, { params }: RouteCtx) {
+  const disabled = mockApiDisabled()
+  if (disabled) return disabled
   const { id } = await params
 
   const session = getSession(id)

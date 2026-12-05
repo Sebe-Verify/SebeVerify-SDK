@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { mockApiDisabled } from "@/app/api/mock/guard"
 import { createSession } from "@/lib/mock-api"
 
 function verificationBaseFromRequest(request: NextRequest): string {
@@ -14,6 +15,8 @@ function verificationBaseFromRequest(request: NextRequest): string {
 }
 
 export async function POST(request: NextRequest) {
+  const disabled = mockApiDisabled()
+  if (disabled) return disabled
   const base = verificationBaseFromRequest(request)
   const body = createSession(base)
   return NextResponse.json(body)

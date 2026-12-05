@@ -22,7 +22,7 @@ const STEP_NUMBER: Partial<Record<VerificationStep, number>> = {
   submitting: 3,
 }
 
-const NO_BACK: VerificationStep[] = ["intro", "submitting", "submitted", "error"]
+const NO_BACK: VerificationStep[] = ["intro", "submitting", "submitted", "error", "invalid-link"]
 const NO_CLOSE: VerificationStep[] = ["submitting", "submitted"]
 
 export function StepHeader({ onRequestClose }: StepHeaderProps) {

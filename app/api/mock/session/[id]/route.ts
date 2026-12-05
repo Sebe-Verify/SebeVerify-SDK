@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
+import { mockApiDisabled } from "@/app/api/mock/guard"
 import { getSession, updateSession } from "@/lib/mock-api"
 
 type RouteCtx = { params: Promise<{ id: string }> }
 
 export async function GET(_request: NextRequest, { params }: RouteCtx) {
+  const disabled = mockApiDisabled()
+  if (disabled) return disabled
   const { id } = await params
   const session = getSession(id)
   if (!session) {
@@ -13,6 +16,8 @@ export async function GET(_request: NextRequest, { params }: RouteCtx) {
 }
 
 export async function PATCH(request: NextRequest, { params }: RouteCtx) {
+  const disabled = mockApiDisabled()
+  if (disabled) return disabled
   const { id } = await params
   let body: Record<string, unknown>
   try {

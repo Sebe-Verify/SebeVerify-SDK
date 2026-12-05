@@ -42,7 +42,9 @@ export async function buildVerifyPageUrls(options?: {
   sessionId?: string;
   returnUrl?: string;
   projectId?: string;
-  apiKey?: string;
+  /** Short-lived token for this one session (from createVerificationSession). */
+  clientToken?: string;
+  documentType?: string;
 }): Promise<VerifyPageUrls> {
   const headersList = await headers();
 
@@ -76,13 +78,14 @@ export async function buildVerifyPageUrls(options?: {
   const queryParams = new URLSearchParams();
   if (options?.returnUrl) queryParams.set("returnUrl", options.returnUrl);
   if (options?.projectId) queryParams.set("projectId", options.projectId);
-  if (options?.apiKey) queryParams.set("apiKey", options.apiKey);
+  if (options?.clientToken) queryParams.set("clientToken", options.clientToken);
+  if (options?.documentType) queryParams.set("documentType", options.documentType);
 
   const qs = queryParams.toString();
   const verifyPageUrl = `${protocol}://${host}${sessionPath}${qs ? `?${qs}` : ""}`;
 
-  // Generate QR code locally — avoids sending the URL (which may contain
-  // an API key) to any external service.
+  // Generate QR code locally — avoids sending the URL (which holds the
+  // session token) to any external service.
   const qrCodeImageUrl = await QRCode.toDataURL(verifyPageUrl, {
     width: 200,
     margin: 1,

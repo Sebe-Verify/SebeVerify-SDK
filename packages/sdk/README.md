@@ -23,48 +23,81 @@ Alternatively, you can include it directly in your HTML via a CDN:
 
 ## Quick Start
 
-Initialize the SDK with your Project ID and API Key, and trigger the flow whenever you are ready (e.g., when a user clicks "Verify Identity").
+Verification has two parts. Your **server** starts a session. Your **browser** code opens the flow for that session.
+
+Your secret API key stays on your server. The browser only gets a short-lived `clientToken`. That token works for one session and expires with it.
+
+### 1. On your server: start a session
+
+Call `createVerificationSession` from your own server, for example an API route. Never call it from browser code: it needs your secret API key.
+
+```javascript
+// app/api/verification-session/route.js (Next.js), or any server route
+import { createVerificationSession } from 'sebeverify-sdk';
+
+export async function POST() {
+  const session = await createVerificationSession({
+    apiKey: process.env.SEBEVERIFY_API_KEY,       // secret: server only
+    projectId: process.env.SEBEVERIFY_PROJECT_ID,
+    backendUrl: 'https://api.sebeverify.com',
+    documentType: 'national-id',                  // or 'passport'
+  });
+
+  // Save session.sessionId with the current user, so you can match the
+  // webhook SebeVerify sends when the check is done.
+  // await db.users.update(currentUser.id, { verificationSessionId: session.sessionId });
+
+  // The result holds no secrets. It is safe to send to the browser.
+  return Response.json(session);
+}
+```
+
+It returns:
+
+| Field | What it is |
+| --- | --- |
+| `sessionId` | The session ID. The webhook uses the same ID. |
+| `clientToken` | Short-lived token for this one session. Safe to give to the browser. |
+| `documentType` | `"national-id"` or `"passport"`. Fixed for the session: the user can't pick another one. |
+| `expiresAt` | When the session and its token stop working (ISO date). |
+
+### 2. In the browser: open the flow
 
 ```javascript
 import SebeVerify from 'sebeverify-sdk';
 
-// 1. Initialize the SDK
 const verifier = SebeVerify({
-  // Your public API Key generated from the SebeVerify Dashboard
-  apiKey: "svk_12345.abcdefg",
-
-  // Your Project ID
-  projectId: "your-project-uuid",
-
-  // Where to redirect the user after a successful verification
-  redirectUrl: "https://yourdomain.com/dashboard",
-
-  // (Optional) Override the hosted verification UI — only needed for self-hosting or dev
-  webAppUrl: "https://verify.yourdomain.com",
-
-  // (Optional) Your backend endpoint that receives { sessionId } before the
-  // flow opens. Use this so your server can link incoming webhooks back to
-  // the current user. The request is sent with credentials: "include", so
-  // any session-cookie auth on your endpoint works automatically.
-  registerSessionUrl: "https://yourdomain.com/api/sessions/register",
+  projectId: 'your-project-uuid',
+  // Where to send the user when the flow ends
+  redirectUrl: 'https://yourdomain.com/dashboard',
+  // (Optional) Only for self-hosting or dev
+  // webAppUrl: 'https://verify.yourdomain.com',
 });
 
-// 2. Trigger the modal
 document.getElementById('verify-button').addEventListener('click', async () => {
   try {
-    await verifier.start();
+    // Ask your server for a session, then open the flow with it
+    const res = await fetch('/api/verification-session', { method: 'POST' });
+    const session = await res.json();
+    await verifier.start(session);
   } catch (error) {
-    console.error("Verification failed to start:", error);
+    console.error('Verification failed to start:', error);
   }
 });
 ```
 
+Start a new session each time a user begins verification. Don't reuse one across users.
+
+### Never put your API key in browser code
+
+The browser SDK has no `apiKey` option. If your API key ever reached a browser, revoke it and make a new one.
+
 ## How It Works
 
-1. **Trigger:** Calling `verifier.start()` overlays a sleek modal on your website.
+1. **Trigger:** Your server starts a session. Calling `verifier.start(session)` overlays a modal on your website (or opens the flow directly on a phone).
 2. **Desktop-to-Mobile Handoff:** If the user is on a desktop, a QR code is generated. They scan it with their phone to securely transfer the session to their mobile device.
 3. **Capture:** The user photographs their Government ID and completes a fast, 60fps local AI liveness challenge.
-4. **Verification:** The data is securely transmitted to the SebeVerify AI engines for OCR and biometric matching.
+4. **Verification:** The hosted page uploads the photos with the session's `clientToken`. SebeVerify then runs OCR and face matching.
 5. **Webhook Delivery:** Once approved, SebeVerify automatically fires a secure Webhook back to your server's database to approve the user!
 
 ## TypeScript Support

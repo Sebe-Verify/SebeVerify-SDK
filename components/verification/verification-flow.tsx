@@ -16,6 +16,7 @@ import { SelfieCapture } from "./selfie-capture";
 import { SubmittingScreen } from "./submitting-screen";
 import { SubmittedScreen } from "./submitted-screen";
 import { ErrorScreen } from "./error-screen";
+import { InvalidLinkScreen } from "./invalid-link-screen";
 
 import { LivenessProvider, useLiveness } from "./liveness-context";
 
@@ -84,6 +85,8 @@ function VerificationFlowInner({
         );
       case "error":
         return <ErrorScreen onClose={onClose} />;
+      case "invalid-link":
+        return <InvalidLinkScreen onClose={onClose} />;
       default:
         return <IntroScreen />;
     }
