@@ -13,11 +13,6 @@ const killGlobalStream = () => {
   }
 }
 
-/** Once the document is stably detected, wait this long (shown as a ring on the shutter) then capture. */
-const AUTO_CAPTURE_MS = 900
-/** If detection never succeeds, let the user take the photo by hand after this long. */
-const MANUAL_FALLBACK_MS = 8000
-
 interface CameraCaptureProps {
   onCapture: (imageData: string) => void
   onRetake?: () => void
@@ -55,7 +50,6 @@ export function CameraCapture({
   )
   const [torchSupported, setTorchSupported] = useState(false)
   const [torchOn, setTorchOn] = useState(false)
-  const [manualAllowed, setManualAllowed] = useState(false)
   const [flashKey, setFlashKey] = useState(0)
 
   const detectionEnabled = overlayType === "document" && !capturedImage && isReady
@@ -229,24 +223,9 @@ export function CameraCapture({
     setFacingMode(next); void startCamera(next)
   }
 
-  // Manual fallback: never leave someone stuck if detection can't lock on to their document.
-  useEffect(() => {
-    if (!isReady || capturedImage) { setManualAllowed(false); return }
-    const t = setTimeout(() => setManualAllowed(true), MANUAL_FALLBACK_MS)
-    return () => clearTimeout(t)
-  }, [isReady, capturedImage])
-
-  // Auto-capture once the document has been stable in the frame for AUTO_CAPTURE_MS.
-  const captureRef = useRef(captureImage)
-  captureRef.current = captureImage
-  const armed = overlayType === "document" && isReady && isDocumentDetected && !capturedImage
-  useEffect(() => {
-    if (!armed) return
-    const t = setTimeout(() => captureRef.current(), AUTO_CAPTURE_MS)
-    return () => clearTimeout(t)
-  }, [armed])
-
-  const canCapture = isReady && (overlayType === "document" ? isDocumentDetected || manualAllowed : true)
+  // The photo is only ever taken when the user taps the shutter. Document detection
+  // just guides them (frame colour and hint text); it never takes the photo itself.
+  const canCapture = isReady
 
   // ── Error state ────────────────────────────────────────────────────────────
   if (error) {
@@ -268,7 +247,7 @@ export function CameraCapture({
   const guide: { text: string; tone: "neutral" | "success" | "warning" } = !isReady
     ? { text: "Starting camera…", tone: "neutral" }
     : isDocumentDetected
-    ? { text: "Hold still…", tone: "success" }
+    ? { text: "Looks good. Tap to take the photo", tone: "success" }
     : lightingIssue === "too_dark"
     ? { text: "Move to a brighter spot", tone: "warning" }
     : { text: "Fit the document inside the frame", tone: "neutral" }
@@ -382,14 +361,10 @@ export function CameraCapture({
                   aria-label="Take photo"
                 >
                   <svg className="sv-shutter-ring" viewBox="0 0 80 80" aria-hidden>
-                    <circle cx="40" cy="40" r="37" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="4" />
-                    {armed && (
-                      <circle
-                        cx="40" cy="40" r="37" fill="none" stroke="#4ADE80" strokeWidth="4" strokeLinecap="round"
-                        pathLength={100} transform="rotate(-90 40 40)"
-                        className="sv-shutter-arc" style={{ animationDuration: `${AUTO_CAPTURE_MS}ms` }}
-                      />
-                    )}
+                    <circle
+                      cx="40" cy="40" r="37" fill="none" strokeWidth="4"
+                      stroke={isDocumentDetected ? "#4ADE80" : "rgba(255,255,255,0.35)"}
+                    />
                   </svg>
                   <span className="sv-shutter-core" />
                 </button>
@@ -399,9 +374,7 @@ export function CameraCapture({
                 </button>
               </div>
               <p className="mt-4 min-h-9 text-center text-[12.5px] leading-snug text-(--sv-cam-text-2)">
-                {manualAllowed && !isDocumentDetected
-                  ? "Having trouble? Line up the document and tap the button to take the photo yourself."
-                  : "Hold steady. We'll take the photo automatically."}
+                Line up the document, then tap the button to take the photo.
               </p>
             </>
           )}
