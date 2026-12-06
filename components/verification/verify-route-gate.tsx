@@ -2,6 +2,13 @@
 
 import { useEffect, useState, type ReactNode } from "react"
 import { Check, Copy, IdCard, Lock, ScanFace, Smartphone } from "lucide-react"
+import {
+  parseHostedAuth,
+  parseSessionProgress,
+  sessionProgressRequest,
+  type SessionProgress,
+} from "@/lib/hosted-session"
+import { useVerificationStore } from "@/lib/verification-store"
 
 const MOBILE_UA =
   /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|CriOS|FxiOS|EdgiOS/i
@@ -11,8 +18,13 @@ type VerifyRouteGateProps = {
   initialMobileFlow: boolean
   verifyPageUrl: string
   qrCodeImageUrl: string
+  /** Called once when the phone has sent the photos. */
+  onPhoneSubmitted?: () => void
   children: ReactNode
 }
+
+/** How often the laptop asks whether the phone is done. */
+const POLL_MS = 3000
 
 const STEPS = [
   { icon: Smartphone, text: "Scan the code with your phone's camera" },
@@ -27,6 +39,7 @@ export function VerifyRouteGate({
   initialMobileFlow,
   verifyPageUrl,
   qrCodeImageUrl,
+  onPhoneSubmitted,
   children,
 }: VerifyRouteGateProps) {
   const [showFlow, setShowFlow] = useState(initialMobileFlow)
@@ -39,11 +52,79 @@ export function VerifyRouteGate({
 
   if (showFlow) return <>{children}</>
 
-  return <DesktopHandoff verifyPageUrl={verifyPageUrl} qrCodeImageUrl={qrCodeImageUrl} />
+  return (
+    <DesktopHandoff
+      verifyPageUrl={verifyPageUrl}
+      qrCodeImageUrl={qrCodeImageUrl}
+      onPhoneSubmitted={onPhoneSubmitted}
+    />
+  )
 }
 
-function DesktopHandoff({ verifyPageUrl, qrCodeImageUrl }: { verifyPageUrl: string; qrCodeImageUrl: string }) {
+/**
+ * While the QR code shows, ask the API every few seconds whether the phone
+ * has sent the photos. Stops when it has, when the session ends, or when
+ * the API refuses the token. Skips a turn while the tab is hidden.
+ */
+function usePhoneProgress(): SessionProgress | null {
+  const projectId = useVerificationStore((s) => s.projectId)
+  const sessionId = useVerificationStore((s) => s.sessionId)
+  const clientToken = useVerificationStore((s) => s.clientToken)
+  const [progress, setProgress] = useState<SessionProgress | null>(null)
+
+  useEffect(() => {
+    const request = sessionProgressRequest(
+      process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000",
+      parseHostedAuth({ projectId, sessionId, clientToken }),
+    )
+    if (!request) return
+
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const tick = async () => {
+      if (document.visibilityState === "visible") {
+        try {
+          const res = await fetch(request.url, { headers: request.headers, cache: "no-store" })
+          // Bad or old token, or an API without this route: keep the QR code.
+          if (res.status === 401 || res.status === 403 || res.status === 404) return
+          const next = res.ok ? parseSessionProgress(await res.json()) : null
+          if (next && !stopped) {
+            setProgress(next)
+            if (next.submitted || next.sessionStatus !== "ACTIVE") return
+          }
+        } catch {
+          // Network hiccup: try again on the next turn.
+        }
+      }
+      if (!stopped) timer = setTimeout(tick, POLL_MS)
+    }
+    timer = setTimeout(tick, POLL_MS)
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [projectId, sessionId, clientToken])
+
+  return progress
+}
+
+function DesktopHandoff({
+  verifyPageUrl,
+  qrCodeImageUrl,
+  onPhoneSubmitted,
+}: {
+  verifyPageUrl: string
+  qrCodeImageUrl: string
+  onPhoneSubmitted?: () => void
+}) {
   const [copied, setCopied] = useState(false)
+  const progress = usePhoneProgress()
+  const submitted = progress?.submitted === true
+  const expired = !submitted && progress?.sessionStatus === "EXPIRED"
+
+  useEffect(() => {
+    if (submitted) onPhoneSubmitted?.()
+  }, [submitted, onPhoneSubmitted])
 
   const copyLink = async () => {
     try {
@@ -91,7 +172,9 @@ function DesktopHandoff({ verifyPageUrl, qrCodeImageUrl }: { verifyPageUrl: stri
           </p>
         </section>
 
-        {/* QR */}
+        {submitted || expired ? (
+          <PhoneOutcome submitted={submitted} />
+        ) : (
         <section className="flex flex-col items-center justify-center border-t border-(--sv-hairline) bg-(--sv-paper) p-8 md:border-t-0 md:border-l md:p-11">
           <div className="relative rounded-3xl bg-white p-5 shadow-(--sv-shadow-card) ring-1 ring-(--sv-hairline)">
             {qrCodeImageUrl ? (
@@ -125,7 +208,42 @@ function DesktopHandoff({ verifyPageUrl, qrCodeImageUrl }: { verifyPageUrl: stri
             </div>
           )}
         </section>
+        )}
       </main>
     </div>
+  )
+}
+
+/** Shown in place of the QR code once the phone is done or the link ran out. */
+function PhoneOutcome({ submitted }: { submitted: boolean }) {
+  return (
+    <section
+      aria-live="polite"
+      className="flex flex-col items-center justify-center border-t border-(--sv-hairline) bg-(--sv-paper) p-8 text-center md:border-t-0 md:border-l md:p-11"
+    >
+      {submitted ? (
+        <>
+          <span className="sv-status-mark sv-pop-in mb-6" data-tone="success" aria-hidden>
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none">
+              <path className="sv-check-draw" d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
+          <p className="text-[17px] font-semibold">Done on your phone</p>
+          <p className="mt-1.5 max-w-xs text-[13.5px] text-(--sv-ink-3)">
+            We have your photos and are checking them now. You can close this tab.
+          </p>
+        </>
+      ) : (
+        <>
+          <span className="sv-status-mark mb-6" data-tone="neutral" aria-hidden>
+            <Lock size={26} />
+          </span>
+          <p className="text-[17px] font-semibold">This link has expired</p>
+          <p className="mt-1.5 max-w-xs text-[13.5px] text-(--sv-ink-3)">
+            Go back to the site you came from and start the check again.
+          </p>
+        </>
+      )}
+    </section>
   )
 }

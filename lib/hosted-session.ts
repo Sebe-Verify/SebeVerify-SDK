@@ -110,3 +110,38 @@ export function isMockModeAllowed(
 export function isInvalidLink(auth: HostedAuth, mockModeAllowed: boolean): boolean {
   return auth.kind === "none" && !mockModeAllowed;
 }
+
+/** What the laptop page learns while the phone does the work. */
+export type SessionProgress = {
+  /** True once the phone has sent the photos. */
+  submitted: boolean;
+  sessionStatus: "ACTIVE" | "EXPIRED" | "EXHAUSTED";
+};
+
+/**
+ * The request that asks the API whether the phone has sent the photos.
+ * Null when there is no session token (mock mode): then there is nothing
+ * to ask.
+ */
+export function sessionProgressRequest(
+  backendUrl: string,
+  auth: HostedAuth,
+): { url: string; headers: Record<string, string> } | null {
+  if (auth.kind !== "session-token") return null;
+  const base = backendUrl.replace(/\/+$/, "");
+  return {
+    url: `${base}/projects/${encodeURIComponent(auth.projectId)}/verification/session/progress`,
+    headers: uploadAuthHeaders(auth),
+  };
+}
+
+/** Reads the API's answer. Null when it is not the shape we expect. */
+export function parseSessionProgress(body: unknown): SessionProgress | null {
+  if (!body || typeof body !== "object") return null;
+  const { submitted, session_status } = body as Record<string, unknown>;
+  if (typeof submitted !== "boolean") return null;
+  if (session_status !== "ACTIVE" && session_status !== "EXPIRED" && session_status !== "EXHAUSTED") {
+    return null;
+  }
+  return { submitted, sessionStatus: session_status };
+}
