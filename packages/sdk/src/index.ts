@@ -12,7 +12,7 @@
  * one session and expires with it.
  */
 
-const DEFAULT_WEB_APP_URL = "https://sebe-verify-sdk.vercel.app";
+const DEFAULT_WEB_APP_URL = "https://verify.sebeverify.et";
 
 export type VerificationDocumentType = "national-id" | "passport";
 
@@ -171,7 +171,7 @@ class SebeVerifySDK {
       clientToken: session.clientToken,
       documentType: session.documentType,
     });
-    return `${this.webAppUrl}/verify/${encodeURIComponent(session.sessionId)}?${qs.toString()}`;
+    return `${this.webAppUrl}/${encodeURIComponent(session.sessionId)}?${qs.toString()}`;
   }
 
   private createModal(verificationUrl: string): void {
@@ -342,7 +342,7 @@ export { SebeVerifySDK };
  * const session = await createVerificationSession({
  *   apiKey: process.env.SEBEVERIFY_API_KEY!,
  *   projectId: process.env.SEBEVERIFY_PROJECT_ID!,
- *   backendUrl: "https://api.sebeverify.com",
+ *   backendUrl: "https://api.sebeverify.et",
  *   documentType: "national-id",
  * });
  * // Save session.sessionId next to your user, so you can match the webhook.

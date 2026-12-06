@@ -59,7 +59,7 @@ function buildRedirectUrl(
 type VerifyPageClientProps = {
   /** Server User-Agent hint for desktop vs mobile gate */
   initialMobileFlow: boolean;
-  /** From `/verify/[sessionId]` — preferred over `?session=` */
+  /** From `/[sessionId]` — preferred over `?session=` */
   sessionIdFromPath?: string;
   qrCodeImageUrl?: string;
   verifyPageUrl?: string;

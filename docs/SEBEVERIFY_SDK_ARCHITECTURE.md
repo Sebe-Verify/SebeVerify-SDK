@@ -27,7 +27,7 @@ Right now, the SDK simulates the entire lifecycle using local endpoints (`/api/m
 1. **Initialization:** A merchant imports the SDK and calls `SebeVerify({ projectId, redirectUrl })`.
 2. **Start Verification:** When `sebeVerify.start()` is triggered, the SDK contacts the Mock API to generate a temporary `sess_[time]` token.
 3. **Routing Engine:** 
-   - **If on Mobile:** The SDK uses `window.location.href` to instantly transition the user to the mobile verification web app (`/verify/sess_123`).
+   - **If on Mobile:** The SDK uses `window.location.href` to instantly transition the user to the mobile verification web app (`/sess_123`).
    - **If on Desktop:** The SDK creates an HTML `<style>` and `<div>` block, actively injecting a modal popup into the merchant's screen. This modal displays a QR Code tracking the exact `sess_123` token.
 4. **Completion:** The mobile app completes the camera capture and hits the backend to mutate the session state to `approved`. The Desktop modal, which is polling the backend, detects the state change, displays a checkmark, and fires the `verify.on('success')` Javascript event so the merchant knows the user is verified.
 

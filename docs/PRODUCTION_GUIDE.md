@@ -35,7 +35,7 @@ You must build a dashboard where companies can register an account, enter their 
 When a user wants to sign up for the merchant's application, the merchant's backend server securely asks the SebeVerify server for permission to start a flow.
 ```javascript
 // Merchant's Secure Backend Server
-const response = await fetch('https://api.sebeverify.com/v1/sessions/create', {
+const response = await fetch('https://api.sebeverify.et/v1/sessions/create', {
   method: 'POST',
   headers: { 'Authorization': 'Bearer sk_live_YOUR_SECRET_KEY' },
   body: JSON.stringify({ userId: "user_789" })

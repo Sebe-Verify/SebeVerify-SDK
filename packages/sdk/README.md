@@ -1,6 +1,6 @@
 # SebeVerify Web SDK
 
-The official client SDK for [SebeVerify](https://sebeverify.com) – the seamless, state-of-the-art Identity Verification and KYC platform.
+The official client SDK for [SebeVerify](https://www.sebeverify.et) – the seamless, state-of-the-art Identity Verification and KYC platform.
 
 This hyper-lightweight, zero-dependency vanilla JavaScript SDK allows merchants to easily embed the SebeVerify Identity Capture flow directly into their websites. It seamlessly manages the "Desktop-to-Mobile" QR code handoff for high-quality document scanning and facial liveness checks.
 
@@ -39,7 +39,7 @@ export async function POST() {
   const session = await createVerificationSession({
     apiKey: process.env.SEBEVERIFY_API_KEY,       // secret: server only
     projectId: process.env.SEBEVERIFY_PROJECT_ID,
-    backendUrl: 'https://api.sebeverify.com',
+    backendUrl: 'https://api.sebeverify.et',
     documentType: 'national-id',                  // or 'passport'
   });
 

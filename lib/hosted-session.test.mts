@@ -50,9 +50,9 @@ describe("document types", () => {
 describe("redactSecretParams", () => {
   test("drops the token, keeps the rest", () => {
     const out = redactSecretParams(
-      "https://v.test/verify/s?projectId=p&clientToken=t&returnUrl=x",
+      "https://v.test/s?projectId=p&clientToken=t&returnUrl=x",
     );
-    assert.equal(out, "https://v.test/verify/s?projectId=p&returnUrl=x");
+    assert.equal(out, "https://v.test/s?projectId=p&returnUrl=x");
   });
 
   test("leaves other URLs alone", () => {

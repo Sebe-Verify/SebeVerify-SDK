@@ -27,7 +27,7 @@ import { createVerificationSession } from 'sebeverify-sdk';
 const session = await createVerificationSession({
   apiKey: process.env.SEBEVERIFY_API_KEY,
   projectId: process.env.SEBEVERIFY_PROJECT_ID,
-  backendUrl: 'https://api.sebeverify.com',
+  backendUrl: 'https://api.sebeverify.et',
   documentType: 'national-id', // or 'passport'
 });
 // Send `session` to the browser: { sessionId, clientToken, documentType, expiresAt, ... }
