@@ -5,6 +5,7 @@ import { Category } from "@mediapipe/tasks-vision"
 import { useVerificationStore } from "@/lib/verification-store"
 import { useLiveness } from "./liveness-context"
 import { toGrayscale, laplacianVariance, meanBrightness } from "@/lib/image-quality"
+import { circleView, snapshotSize, toCircle } from "@/lib/camera-view"
 import { ArrowRight, Loader2, CheckCircle2, Smile, Eye, ArrowLeft, ArrowRight as ArrowRightIcon, Camera, CameraOff, Glasses, Sun, RotateCcw, ScanFace } from "lucide-react"
 
 // Baseline-capture timings — kept here so the analyze loop and the UI agree
@@ -117,6 +118,8 @@ function SelfieCamera() {
   const [faceStatus, setFaceStatus] = useState<"none" | "too_far" | "too_close" | "off_center" | "aligned">("none")
   const faceAlignedRef = useRef(false)
   const streamRef = useRef<MediaStream | null>(null)
+  // 1 for a 16:9 stream; 4/3 when the camera gives the full 4:3 sensor (see lib/camera-view).
+  const [previewZoom, setPreviewZoom] = useState(1)
 
   const [imageQuality, setImageQuality] = useState<ImageQuality>("ok")
   const imageQualityRef = useRef<ImageQuality>("ok")
@@ -141,8 +144,16 @@ function SelfieCamera() {
           return
         }
         const stream = await navigator.mediaDevices.getUserMedia({
-          // Request 1080p so the baseline image carries enough detail for ID face matching
-          video: { facingMode: "user", width: { ideal: 1920 }, height: { ideal: 1080 } },
+          // Ask for the full 4:3 sensor. Held upright, a 16:9 stream crops away
+          // the area beside the face, which the server's anti-spoofing check
+          // needs. The circle zooms in, so the face looks as big as before
+          // (lib/camera-view). A camera that only gives 16:9 works as before.
+          video: {
+            facingMode: "user",
+            width: { ideal: 1920 },
+            height: { ideal: 1440 },
+            aspectRatio: { ideal: 4 / 3 },
+          },
           audio: false,
         })
         if (attempt !== cameraAttemptRef.current) { stream.getTracks().forEach(t => t.stop()); return }
@@ -198,17 +209,25 @@ function SelfieCamera() {
     await submitVerification()
   }
 
+  const updatePreviewZoom = useCallback(() => {
+    const video = videoRef.current
+    if (!video) return
+    setPreviewZoom(circleView(video.videoWidth, video.videoHeight).zoom)
+  }, [])
+
   const captureSnapshot = useCallback((highQuality: boolean): string | null => {
     const video = videoRef.current
     const canvas = canvasRef.current
     if (!video || !canvas) return null
+    // Always the whole frame, not just what the circle shows: the area
+    // around the face is what the anti-spoofing check looks at.
     // Baseline goes to face-matching → keep full source resolution & near-lossless JPEG.
     // Liveness frames are only used to prove motion → smaller + cheaper to upload.
-    const maxWidth = highQuality ? 1920 : 720
+    // Sizes cap the long side, so the face keeps as many pixels as before.
     const quality = highQuality ? 0.92 : 0.8
-    const scale = video.videoWidth > maxWidth ? maxWidth / video.videoWidth : 1
-    canvas.width = Math.round(video.videoWidth * scale)
-    canvas.height = Math.round(video.videoHeight * scale)
+    const size = snapshotSize(video.videoWidth, video.videoHeight, highQuality ? 1920 : 1280)
+    canvas.width = size.width
+    canvas.height = size.height
     const ctx = canvas.getContext("2d")
     if (!ctx) return null
     ctx.translate(canvas.width, 0)
@@ -231,11 +250,9 @@ function SelfieCamera() {
     const ctx = canvas.getContext("2d", { willReadFrequently: true })
     if (!ctx) return
 
-    // Draw the same square center crop the user sees in the circle.
-    const vw = video.videoWidth, vh = video.videoHeight
-    const side = Math.min(vw, vh)
-    const sx = (vw - side) / 2
-    const sy = (vh - side) / 2
+    // Draw the same square the user sees in the circle.
+    const { side, sx, sy } = circleView(video.videoWidth, video.videoHeight)
+    if (side <= 0) return
     try {
       ctx.drawImage(video, sx, sy, side, side, 0, 0, QUALITY_CANVAS_SIZE, QUALITY_CANVAS_SIZE)
     } catch {
@@ -293,14 +310,12 @@ function SelfieCamera() {
 
       const landmarks = results.faceLandmarks?.[0]
       if (landmarks && landmarks.length > 263) {
+        // Measure in the square the circle shows, so "too far" / "too close"
+        // match what the user sees, whatever the stream's shape.
         const vw = video.videoWidth, vh = video.videoHeight
-        const squareSide = Math.min(vw, vh)
-        const cropOffsetX = (vw - squareSide) / 2 / vw
-        const cropOffsetY = (vh - squareSide) / 2 / vh
-        const cropScaleX = vw / squareSide
-        const cropScaleY = vh / squareSide
-        const toSquareX = (x: number) => (x - cropOffsetX) * cropScaleX
-        const toSquareY = (y: number) => (y - cropOffsetY) * cropScaleY
+        const view = circleView(vw, vh)
+        const toSquareX = (x: number) => toCircle(view, vw, vh, x, 0).x
+        const toSquareY = (y: number) => toCircle(view, vw, vh, 0, y).y
 
         const xs = [landmarks[33].x, landmarks[263].x, landmarks[1].x].map(toSquareX)
         const ys = [landmarks[10].y, landmarks[152].y].map(toSquareY)
@@ -529,7 +544,11 @@ function SelfieCamera() {
               playsInline
               muted
               aria-hidden
-              className="absolute inset-0 h-full w-full scale-x-[-1] object-cover"
+              onLoadedMetadata={updatePreviewZoom}
+              onResize={updatePreviewZoom}
+              className="absolute inset-0 h-full w-full object-cover"
+              // Mirrored, and zoomed to the square the circle shows (lib/camera-view).
+              style={{ transform: `scale(${-previewZoom}, ${previewZoom})` }}
             />
             {/* Face guide — dashed until the face lines up */}
             <div
