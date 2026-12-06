@@ -28,7 +28,7 @@ Do not allow the frontend to create sessions directly. The merchant's backend sh
 {
   "sessionId": "sess_abc123",
   "clientToken": "ct_xyz789",
-  "verificationUrl": "https://verify.sebeverify.com/sess_abc123"
+  "verificationUrl": "https://verify.sebeverify.et/sess_abc123"
 }
 ```
 

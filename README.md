@@ -47,7 +47,7 @@ export async function POST() {
   const session = await createVerificationSession({
     apiKey: process.env.SEBEVERIFY_API_KEY,   // secret: server only
     projectId: process.env.SEBEVERIFY_PROJECT_ID,
-    backendUrl: 'https://api.sebeverify.com',
+    backendUrl: 'https://api.sebeverify.et',
     documentType: 'national-id',              // or 'passport'
   });
   // Save session.sessionId with your user, to match the webhook later.
