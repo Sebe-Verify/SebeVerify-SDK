@@ -6,7 +6,9 @@ import {
   isMockModeAllowed,
   parseDocumentType,
   parseHostedAuth,
+  parseSessionProgress,
   redactSecretParams,
+  sessionProgressRequest,
   toBackendDocumentType,
   uploadAuthHeaders,
 } from "./hosted-session.ts";
@@ -88,5 +90,30 @@ describe("isInvalidLink", () => {
   test("a link with a session token is always fine", () => {
     assert.equal(isInvalidLink(token, false), false);
     assert.equal(isInvalidLink(token, true), false);
+  });
+});
+
+describe("session progress", () => {
+  const auth = parseHostedAuth({ projectId: "p 1", sessionId: "s", clientToken: "t" });
+
+  test("asks the API with the session token only", () => {
+    assert.deepEqual(sessionProgressRequest("https://api.example.com/", auth), {
+      url: "https://api.example.com/projects/p%201/verification/session/progress",
+      headers: { "X-Session-Token": "t" },
+    });
+  });
+
+  test("mock mode has nothing to ask", () => {
+    assert.equal(sessionProgressRequest("https://api.example.com", { kind: "none" }), null);
+  });
+
+  test("reads the answer", () => {
+    assert.deepEqual(parseSessionProgress({ submitted: true, session_status: "ACTIVE" }), {
+      submitted: true,
+      sessionStatus: "ACTIVE",
+    });
+    assert.equal(parseSessionProgress({ submitted: "yes", session_status: "ACTIVE" }), null);
+    assert.equal(parseSessionProgress({ submitted: false, session_status: "DONE" }), null);
+    assert.equal(parseSessionProgress(null), null);
   });
 });

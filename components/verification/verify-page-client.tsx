@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { VerificationFlow } from "@/components/verification/verification-flow";
 import { VerifyRouteGate } from "@/components/verification/verify-route-gate";
 import { useVerificationStore } from "@/lib/verification-store";
@@ -157,6 +157,17 @@ export function VerifyPageClient({
     }
   };
 
+  // On a laptop the user scans the QR code and finishes on the phone. When
+  // the phone has sent the photos, send the laptop back to the merchant
+  // too, the same way the phone goes back.
+  const handlePhoneSubmitted = useCallback(() => {
+    if (!isValidReturnUrl(returnUrl)) return;
+    const target = buildRedirectUrl(returnUrl, "success", sessionId);
+    setTimeout(() => {
+      window.location.href = target;
+    }, 2500);
+  }, [returnUrl, sessionId]);
+
   // A broken link stays broken on a phone, so don't offer the QR handoff.
   if (currentStep === "invalid-link") {
     return <VerificationFlow onComplete={handleComplete} onClose={handleClose} />;
@@ -167,6 +178,7 @@ export function VerifyPageClient({
       initialMobileFlow={initialMobileFlow}
       verifyPageUrl={verifyPageUrl ?? ""}
       qrCodeImageUrl={qrCodeImageUrl ?? ""}
+      onPhoneSubmitted={handlePhoneSubmitted}
     >
       <VerificationFlow
         onComplete={handleComplete}
