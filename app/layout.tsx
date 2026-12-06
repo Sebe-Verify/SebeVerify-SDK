@@ -27,6 +27,9 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: 'SebeVerify - Identity Verification',
   description: 'Verify your identity securely with your ID document and a quick selfie check.',
+  // The page URL holds the session token. Don't send it to other sites in
+  // the Referer header.
+  referrer: 'no-referrer',
   icons: {
     icon: [{ url: '/icon.svg', type: 'image/svg+xml' }],
   },

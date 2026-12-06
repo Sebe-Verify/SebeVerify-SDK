@@ -1,4 +1,4 @@
-import { VerifyPageClient } from "../verify-page-client";
+import { VerifyPageClient } from "@/components/verification/verify-page-client";
 import { buildVerifyPageUrls } from "@/lib/verify-urls";
 import { getInitialMobileFlow } from "@/lib/mobile-detect";
 

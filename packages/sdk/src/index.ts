@@ -171,7 +171,7 @@ class SebeVerifySDK {
       clientToken: session.clientToken,
       documentType: session.documentType,
     });
-    return `${this.webAppUrl}/verify/${encodeURIComponent(session.sessionId)}?${qs.toString()}`;
+    return `${this.webAppUrl}/${encodeURIComponent(session.sessionId)}?${qs.toString()}`;
   }
 
   private createModal(verificationUrl: string): void {

@@ -28,7 +28,7 @@ await verifier.start(session);
 ```typescript
 // ✅ CORRECT - includes returnUrl. sessionId and clientToken come from
 // createVerificationSession() on your server.
-const verifyUrl = `http://localhost:3003/verify/${session.sessionId}?` +
+const verifyUrl = `http://localhost:3003/${session.sessionId}?` +
   `projectId=${PROJECT_ID}` +
   `&clientToken=${encodeURIComponent(session.clientToken)}` +
   `&documentType=${session.documentType}` +
@@ -76,7 +76,7 @@ If you see "No returnUrl provided", you need to add it to your SDK initializatio
 Use this template to generate a test verification URL:
 
 ```
-http://localhost:3003/verify/SESSION_ID?projectId=YOUR_PROJECT_ID&clientToken=CLIENT_TOKEN&documentType=national-id&returnUrl=https://your-app.ngrok.io/dashboard
+http://localhost:3003/SESSION_ID?projectId=YOUR_PROJECT_ID&clientToken=CLIENT_TOKEN&documentType=national-id&returnUrl=https://your-app.ngrok.io/dashboard
 ```
 
 Get `SESSION_ID` and `CLIENT_TOKEN` from `createVerificationSession()` (or `POST /projects/{project_id}/verification/session/start` with your API key). Replace `YOUR_PROJECT_ID` and the ngrok URL with your own values.

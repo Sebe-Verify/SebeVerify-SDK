@@ -71,8 +71,8 @@ export async function buildVerifyPageUrls(options?: {
 
   // Build path
   const sessionPath = options?.sessionId
-    ? `/verify/${options.sessionId}`
-    : "/verify";
+    ? `/${options.sessionId}`
+    : "/";
 
   // Build query string once
   const queryParams = new URLSearchParams();

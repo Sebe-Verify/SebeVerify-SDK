@@ -32,7 +32,7 @@ Merchant server                 SebeVerify API                 Hosted page (brow
 1. The merchant's server calls `createVerificationSession()` (from `sebeverify-sdk`). It sends `POST /projects/{project_id}/verification/session/start` with `X-API-Key`.
 2. The API returns `session_id`, `client_token`, `document_type` and `expires_at`. The SDK returns them as `sessionId`, `clientToken`, `documentType` and `expiresAt`.
 3. The merchant's server saves `sessionId` with its user, then sends the result to the browser. It holds no secrets.
-4. The browser calls `SebeVerify({ projectId, redirectUrl }).start(session)`. The SDK opens the hosted page at `/verify/{sessionId}?projectId=…&clientToken=…&documentType=…&returnUrl=…`.
+4. The browser calls `SebeVerify({ projectId, redirectUrl }).start(session)`. The SDK opens the hosted page at `/{sessionId}?projectId=…&clientToken=…&documentType=…&returnUrl=…`.
 5. The hosted page uploads the photos to `POST /projects/{project_id}/verification/image` with the header `X-Session-Token: <clientToken>`. It never calls `session/start`.
 6. SebeVerify sends the result to the merchant's webhook, with the same session ID.
 

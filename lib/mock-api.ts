@@ -20,7 +20,7 @@ export function createSession(verificationBaseUrl: string): {
   getSessionMap().set(sessionId, session)
 
   const base = verificationBaseUrl.replace(/\/$/, "")
-  const verificationUrl = `${base}/verify/${sessionId}`
+  const verificationUrl = `${base}/${sessionId}`
 
   return { sessionId, verificationUrl }
 }

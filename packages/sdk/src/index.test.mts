@@ -113,7 +113,7 @@ describe("browser SDK", () => {
     await init(base).start(session);
 
     const url = new URL(win.location.href);
-    assert.equal(url.origin + url.pathname, `https://verify.test/verify/${session.sessionId}`);
+    assert.equal(url.origin + url.pathname, `https://verify.test/${session.sessionId}`);
     assert.equal(url.searchParams.get("clientToken"), session.clientToken);
     assert.equal(url.searchParams.get("documentType"), "passport");
     assert.equal(url.searchParams.get("projectId"), "proj-1");
