@@ -566,12 +566,6 @@
   background: #fff;
   transition: transform 0.2s var(--sv-ease), background 0.2s;
 }
-.sv-shutter-arc {
-  stroke-dasharray: 100;
-  stroke-dashoffset: 100;
-  animation: sv-arc linear forwards;
-}
-@keyframes sv-arc { to { stroke-dashoffset: 0; } }
 
 .sv-round-btn {
   display: inline-flex;

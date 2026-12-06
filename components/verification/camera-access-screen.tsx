@@ -6,7 +6,7 @@ import { useVerificationStore } from "@/lib/verification-store"
 const TIPS = [
   { icon: Layers, title: "Use a plain, dark surface", body: "Lay your document flat so the edges stand out." },
   { icon: Sun, title: "Find even light", body: "Avoid glare from lamps and shadows from your hand." },
-  { icon: ScanLine, title: "Fit all four corners", body: "We'll take the photo automatically when it's in focus." },
+  { icon: ScanLine, title: "Fit all four corners", body: "Then tap the button to take the photo." },
 ] as const
 
 export function CameraAccessScreen() {
