@@ -3,6 +3,12 @@
 import { useState, useEffect, useRef, useCallback, type ReactNode } from "react"
 import { Category } from "@mediapipe/tasks-vision"
 import { useVerificationStore } from "@/lib/verification-store"
+import {
+  livenessChallengeRequest,
+  parseHostedAuth,
+  parseLivenessChallenge,
+  type ServerMove,
+} from "@/lib/hosted-session"
 import { useLiveness } from "./liveness-context"
 import { toGrayscale, laplacianVariance, meanBrightness } from "@/lib/image-quality"
 import { circleView, snapshotSize, toCircle } from "@/lib/camera-view"
@@ -31,6 +37,20 @@ type ImageQuality = "ok" | "too_dark" | "too_bright" | "too_blurry"
 type ChallengeType = "smile" | "blink" | "turn_head_left" | "turn_head_right"
 const ALL_CHALLENGES: ChallengeType[] = ["smile", "blink", "turn_head_left", "turn_head_right"]
 
+// The server's names for the same moves. The server picks them and checks the
+// photos; this page only coaches the user and takes one photo per move.
+const FROM_SERVER_MOVE: Record<ServerMove, ChallengeType> = {
+  turn_left: "turn_head_left",
+  turn_right: "turn_head_right",
+  blink: "blink",
+  smile: "smile",
+}
+
+/** Three moves picked here. Only for mock mode, or an API without challenges. */
+function localChallenges(): ChallengeType[] {
+  return [...ALL_CHALLENGES].sort(() => 0.5 - Math.random()).slice(0, 3)
+}
+
 const CHALLENGE_LABELS: Record<ChallengeType, string> = {
   smile:           "Smile",
   blink:           "Blink slowly",
@@ -54,6 +74,8 @@ const SELFIE_TIPS = [
 /** Short briefing before the camera opens. Explaining the movements up front lowers liveness failures. */
 export function SelfieCapture() {
   const [ready, setReady] = useState(false)
+  const selfieNotice = useVerificationStore((s) => s.selfieNotice)
+  const setSelfieNotice = useVerificationStore((s) => s.setSelfieNotice)
   if (ready) return <SelfieCamera />
 
   return (
@@ -63,6 +85,11 @@ export function SelfieCapture() {
         <p className="sv-lede mb-6">
           We&apos;ll compare it with the photo on your ID. It takes about 20 seconds.
         </p>
+        {selfieNotice && (
+          <p className="sv-card mb-6 px-4 py-3 text-[14px] font-medium text-(--sv-ink-2)" role="alert">
+            {selfieNotice}
+          </p>
+        )}
 
         <div className="relative mx-auto mb-6 flex h-32 w-32 items-center justify-center" aria-hidden>
           <svg className="absolute inset-0" viewBox="0 0 100 100">
@@ -86,7 +113,14 @@ export function SelfieCapture() {
         </ul>
       </div>
       <div className="sv-actions">
-        <button type="button" onClick={() => setReady(true)} className="sv-btn sv-btn-primary">
+        <button
+          type="button"
+          onClick={() => {
+            setSelfieNotice(null)
+            setReady(true)
+          }}
+          className="sv-btn sv-btn-primary"
+        >
           <Camera size={18} aria-hidden />
           I&apos;m ready
         </button>
@@ -96,7 +130,7 @@ export function SelfieCapture() {
 }
 
 function SelfieCamera() {
-  const { setSelfieImage, setLivenessImages, submitVerification } = useVerificationStore()
+  const { setSelfieImage, setLivenessImages, setLivenessChallenge, submitVerification } = useVerificationStore()
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -188,10 +222,46 @@ function SelfieCamera() {
     }
   }, [startCamera])
 
+  // Ask the server which moves to do (SERVER_LIVENESS_PLAN.md §6). The
+  // baseline selfie is taken meanwhile; the moves start once they are here.
   useEffect(() => {
-    const shuffled = [...ALL_CHALLENGES].sort(() => 0.5 - Math.random())
-    setChallenges(shuffled.slice(0, 3))
-  }, [])
+    let cancelled = false
+    setLivenessChallenge(null)
+    const state = useVerificationStore.getState()
+    const request = livenessChallengeRequest(
+      process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000",
+      parseHostedAuth({
+        projectId: state.projectId,
+        sessionId: state.sessionId,
+        clientToken: state.clientToken,
+      }),
+    )
+    if (!request) {
+      setChallenges(localChallenges())
+      return
+    }
+    void (async () => {
+      try {
+        const res = await fetch(request.url, { method: "POST", headers: request.headers })
+        const challenge = res.ok ? parseLivenessChallenge(await res.json()) : null
+        if (cancelled) return
+        if (challenge) {
+          setLivenessChallenge(challenge)
+          setChallenges(challenge.moves.map((m) => FROM_SERVER_MOVE[m]))
+          return
+        }
+      } catch {
+        // Network trouble: fall back below.
+      }
+      // An API without challenges, or a failed request: pick here, as
+      // before. If the API needs a challenge, the upload says so and the
+      // user is sent back to redo the selfie.
+      if (!cancelled) setChallenges(localChallenges())
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [setLivenessChallenge])
 
   useEffect(() => { void initLivenessEngine() }, [initLivenessEngine])
 

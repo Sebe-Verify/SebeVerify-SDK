@@ -6,10 +6,12 @@ import {
 } from "@/lib/mock-api-client";
 import {
   isInvalidLink,
+  isLivenessChallengeError,
   isMockModeAllowed,
   parseHostedAuth,
   toBackendDocumentType,
   uploadAuthHeaders,
+  type LivenessChallenge,
 } from "@/lib/hosted-session";
 
 export type VerificationStep =
@@ -46,6 +48,11 @@ interface VerificationState {
   backImage: string | null;
   selfieImage: string | null;
   livenessImages: string[];
+  // The face moves the server picked for this selfie. Its id goes with the
+  // upload, so the server can check the photos against the moves.
+  livenessChallenge: LivenessChallenge | null;
+  // Shown on the selfie screen when the face moves must be done again.
+  selfieNotice: string | null;
   submittedAt: string | null;
   errorMessage: string | null;
   errorDebug: string | null;
@@ -77,6 +84,8 @@ interface VerificationState {
   setBackImage: (image: string) => void;
   setSelfieImage: (image: string) => void;
   setLivenessImages: (images: string[]) => void;
+  setLivenessChallenge: (challenge: LivenessChallenge | null) => void;
+  setSelfieNotice: (notice: string | null) => void;
   setError: (message: string) => void;
   setApiConfig: (config: {
     projectId?: string;
@@ -115,6 +124,8 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
   backImage: null,
   selfieImage: null,
   livenessImages: [],
+  livenessChallenge: null,
+  selfieNotice: null,
   submittedAt: null,
   errorMessage: null,
   errorDebug: null,
@@ -174,6 +185,10 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
   setLivenessImages: (images) => {
     set({ livenessImages: images });
   },
+
+  setLivenessChallenge: (challenge) => set({ livenessChallenge: challenge }),
+
+  setSelfieNotice: (notice) => set({ selfieNotice: notice }),
 
   setError: (message) =>
     set({ errorMessage: message, errorDebug: null, currentStep: "error", isSubmitting: false }),
@@ -284,7 +299,21 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
         }
         if (!submitRes.ok) {
           const body = await submitRes.text();
-          throw new Error(extractApiError(body, submitRes.status, "Unable to upload verification images"));
+          const detail = extractApiError(body, submitRes.status, "Unable to upload verification images");
+          if (isLivenessChallengeError(submitRes.status, detail)) {
+            // The face moves timed out or were already used. Sending the same
+            // photos again can't work: redo the selfie with new moves. The ID
+            // photos are kept.
+            set({
+              livenessChallenge: null,
+              selfieImage: null,
+              livenessImages: [],
+              selfieNotice: "That took a little too long. Please do the face moves again.",
+              currentStep: "selfie",
+            });
+            return;
+          }
+          throw new Error(detail);
         }
         const { request_id: requestId } = (await submitRes.json()) as {
           request_id: string;
@@ -369,6 +398,8 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
       backImage: null,
       selfieImage: null,
       livenessImages: [],
+      livenessChallenge: null,
+      selfieNotice: null,
       submittedAt: null,
       errorMessage: null,
       errorDebug: null,
@@ -396,6 +427,8 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
       backImage: null,
       selfieImage: null,
       livenessImages: [],
+      livenessChallenge: null,
+      selfieNotice: null,
       submittedAt: null,
       errorMessage: null,
       errorDebug: null,
@@ -441,6 +474,7 @@ function buildFormData(
     backImage: string | null;
     selfieImage: string | null;
     livenessImages: string[];
+    livenessChallenge: LivenessChallenge | null;
   },
   backendDocumentType: string,
   documentId: string,
@@ -464,6 +498,10 @@ function buildFormData(
   state.livenessImages.forEach((img, idx) => {
     formData.append("liveness_images", dataURLtoBlob(img), `liveness_${idx}.jpg`);
   });
+
+  if (state.livenessChallenge) {
+    formData.append("liveness_challenge_id", state.livenessChallenge.id);
+  }
 
   return formData;
 }

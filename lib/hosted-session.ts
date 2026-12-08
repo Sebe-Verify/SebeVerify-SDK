@@ -145,3 +145,55 @@ export function parseSessionProgress(body: unknown): SessionProgress | null {
   }
   return { submitted, sessionStatus: session_status };
 }
+
+/** Face moves the server can ask for (SERVER_LIVENESS_PLAN.md §5). */
+export type ServerMove = "turn_left" | "turn_right" | "blink" | "smile";
+
+const SERVER_MOVES: readonly ServerMove[] = ["turn_left", "turn_right", "blink", "smile"];
+
+/**
+ * Moves the server picked for one selfie. The page shows them in this order,
+ * takes one photo per move and sends `id` with the upload. The server checks
+ * the photos against the moves; the browser only coaches.
+ */
+export type LivenessChallenge = {
+  id: string;
+  moves: ServerMove[];
+  expiresAt: string;
+};
+
+/** The request that asks the API for a liveness challenge. Null in mock mode. */
+export function livenessChallengeRequest(
+  backendUrl: string,
+  auth: HostedAuth,
+): { url: string; headers: Record<string, string> } | null {
+  if (auth.kind !== "session-token") return null;
+  const base = backendUrl.replace(/\/+$/, "");
+  return {
+    url: `${base}/projects/${encodeURIComponent(auth.projectId)}/verification/session/liveness-challenge`,
+    headers: uploadAuthHeaders(auth),
+  };
+}
+
+/** Reads the API's answer. Null when it is not the shape we expect. */
+export function parseLivenessChallenge(body: unknown): LivenessChallenge | null {
+  if (!body || typeof body !== "object") return null;
+  const { challenge_id, moves, expires_at } = body as Record<string, unknown>;
+  if (typeof challenge_id !== "string" || !challenge_id) return null;
+  if (typeof expires_at !== "string") return null;
+  if (!Array.isArray(moves) || moves.length === 0) return null;
+  if (!moves.every((m): m is ServerMove => SERVER_MOVES.includes(m as ServerMove))) return null;
+  return { id: challenge_id, moves, expiresAt: expires_at };
+}
+
+/**
+ * True when the upload was refused because of the liveness challenge
+ * (expired, already used, replaced, or missing). The fix is to redo the
+ * selfie with a new challenge, not to send the same photos again.
+ * Matches the API's messages in services/liveness_challenge.py.
+ */
+export function isLivenessChallengeError(status: number, detail: string): boolean {
+  if (![400, 409, 410].includes(status)) return false;
+  const text = detail.toLowerCase();
+  return text.includes("liveness challenge") || text.includes("one liveness photo per move");
+}

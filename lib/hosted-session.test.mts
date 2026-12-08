@@ -3,7 +3,10 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import {
   isInvalidLink,
+  isLivenessChallengeError,
   isMockModeAllowed,
+  livenessChallengeRequest,
+  parseLivenessChallenge,
   parseDocumentType,
   parseHostedAuth,
   parseSessionProgress,
@@ -115,5 +118,49 @@ describe("session progress", () => {
     assert.equal(parseSessionProgress({ submitted: "yes", session_status: "ACTIVE" }), null);
     assert.equal(parseSessionProgress({ submitted: false, session_status: "DONE" }), null);
     assert.equal(parseSessionProgress(null), null);
+  });
+});
+
+describe("liveness challenge", () => {
+  const auth = parseHostedAuth({ projectId: "p 1", sessionId: "s", clientToken: "t" });
+
+  test("asks the API with the session token", () => {
+    assert.deepEqual(livenessChallengeRequest("https://api.example.com/", auth), {
+      url: "https://api.example.com/projects/p%201/verification/session/liveness-challenge",
+      headers: { "X-Session-Token": "t" },
+    });
+  });
+
+  test("mock mode has nothing to ask", () => {
+    assert.equal(livenessChallengeRequest("https://api.example.com", { kind: "none" }), null);
+  });
+
+  test("reads a good answer", () => {
+    assert.deepEqual(
+      parseLivenessChallenge({
+        challenge_id: "c1",
+        moves: ["blink", "turn_left", "smile"],
+        expires_at: "2026-12-08T10:00:00Z",
+      }),
+      { id: "c1", moves: ["blink", "turn_left", "smile"], expiresAt: "2026-12-08T10:00:00Z" },
+    );
+  });
+
+  test("refuses a bad answer", () => {
+    assert.equal(parseLivenessChallenge(null), null);
+    assert.equal(parseLivenessChallenge({ challenge_id: "c1", moves: [], expires_at: "x" }), null);
+    assert.equal(parseLivenessChallenge({ challenge_id: "c1", moves: ["wink"], expires_at: "x" }), null);
+    assert.equal(parseLivenessChallenge({ moves: ["blink"], expires_at: "x" }), null);
+  });
+
+  test("knows when the challenge is the problem", () => {
+    assert.equal(
+      isLivenessChallengeError(410, "The liveness challenge has expired. Ask for a new one and redo the face moves."),
+      true,
+    );
+    assert.equal(isLivenessChallengeError(409, "This liveness challenge was already used."), true);
+    assert.equal(isLivenessChallengeError(400, "Send exactly one liveness photo per move in the challenge."), true);
+    assert.equal(isLivenessChallengeError(410, "Verification session expired"), false);
+    assert.equal(isLivenessChallengeError(500, "liveness challenge"), false);
   });
 });
