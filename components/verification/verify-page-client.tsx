@@ -7,9 +7,15 @@ import { useVerificationStore } from "@/lib/verification-store";
 import {
   isInvalidLink,
   isMockModeAllowed,
+  mockSessionPlan,
   parseDocumentType,
   parseHostedAuth,
+  parseSessionPlan,
+  sessionPlanRequest,
 } from "@/lib/hosted-session";
+
+/** How long the page waits for the session's checks before it goes ahead. */
+const PLAN_TIMEOUT_MS = 8000;
 
 function readQuery() {
   if (typeof window === "undefined")
@@ -19,6 +25,7 @@ function readQuery() {
       projectId: null as string | null,
       clientToken: null as string | null,
       documentType: null as string | null,
+      checks: null as string | null,
     };
   const params = new URLSearchParams(window.location.search);
   return {
@@ -28,6 +35,8 @@ function readQuery() {
     // Short-lived token for this one session, made by the merchant's server.
     clientToken: params.get("clientToken"),
     documentType: params.get("documentType"),
+    // Mock mode only: try one product's steps, e.g. ?checks=liveness
+    checks: params.get("checks"),
   };
 }
 
@@ -79,6 +88,8 @@ export function VerifyPageClient({
   const setApiConfig = useVerificationStore((state) => state.setApiConfig);
   const reset = useVerificationStore((state) => state.reset);
   const setStep = useVerificationStore((state) => state.setStep);
+  const setSessionPlan = useVerificationStore((state) => state.setSessionPlan);
+  const setSessionPlanLoading = useVerificationStore((state) => state.setSessionPlanLoading);
   const backendSessionId = useVerificationStore((state) => state.backendSessionId);
   const currentStep = useVerificationStore((state) => state.currentStep);
 
@@ -89,6 +100,7 @@ export function VerifyPageClient({
       projectId,
       clientToken,
       documentType,
+      checks,
     } = readQuery();
     const sid = sessionIdFromPath || session;
 
@@ -114,8 +126,54 @@ export function VerifyPageClient({
     // Without a session the photos can't go anywhere. Say so now, before the
     // user takes them, instead of falling back to mock mode.
     const auth = parseHostedAuth({ projectId, sessionId: sid, clientToken });
-    if (isInvalidLink(auth, isMockModeAllowed())) setStep("invalid-link");
-  }, [sessionIdFromPath, reset, setApiConfig, setSessionId, setStep]);
+    if (isInvalidLink(auth, isMockModeAllowed())) {
+      setStep("invalid-link");
+      setSessionPlanLoading(false);
+      return;
+    }
+
+    // Which checks this session runs, so the page shows only their steps
+    // (a liveness check never asks for an ID). If the lookup fails, for
+    // example on an older API, the page runs full KYC as before.
+    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
+    const request = sessionPlanRequest(backendUrl, auth);
+    if (!request) {
+      setSessionPlan(mockSessionPlan(checks));
+      setSessionPlanLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setSessionPlanLoading(true);
+    // Don't keep the user waiting on a slow or stuck network: after this
+    // long the page goes ahead with full KYC, as on an older API.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PLAN_TIMEOUT_MS);
+    fetch(request.url, { headers: request.headers, signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (!cancelled) setSessionPlan(parseSessionPlan(body));
+      })
+      .catch(() => {
+        // Keep full KYC.
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        if (!cancelled) setSessionPlanLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    sessionIdFromPath,
+    reset,
+    setApiConfig,
+    setSessionId,
+    setStep,
+    setSessionPlan,
+    setSessionPlanLoading,
+  ]);
 
   // Auto-redirect as soon as upload completes. The merchant webhook arrives shortly
   // after; the merchant DB must have the backendSessionId before that happens.

@@ -12,7 +12,9 @@ import {
   toBackendDocumentType,
   uploadAuthHeaders,
   type LivenessChallenge,
+  type SessionPlan,
 } from "@/lib/hosted-session";
+import { needsBack, needsId, needsSelfie, nextStep, previousStep } from "@/lib/flow-steps";
 
 export type VerificationStep =
   | "intro"
@@ -53,6 +55,13 @@ interface VerificationState {
   livenessChallenge: LivenessChallenge | null;
   // Shown on the selfie screen when the face moves must be done again.
   selfieNotice: string | null;
+  // The checks this session runs and the photos they need, from the API.
+  // Null: full KYC (mock mode, or an API without the session lookup).
+  sessionPlan: SessionPlan | null;
+  // True until the page knows the plan (from the API, mock mode, or a failed
+  // lookup). Screens that depend on it show a placeholder meanwhile, so they
+  // never show full KYC first and then switch.
+  sessionPlanLoading: boolean;
   submittedAt: string | null;
   errorMessage: string | null;
   errorDebug: string | null;
@@ -86,6 +95,10 @@ interface VerificationState {
   setLivenessImages: (images: string[]) => void;
   setLivenessChallenge: (challenge: LivenessChallenge | null) => void;
   setSelfieNotice: (notice: string | null) => void;
+  setSessionPlan: (plan: SessionPlan | null) => void;
+  setSessionPlanLoading: (loading: boolean) => void;
+  /** Go to the next screen for this session's checks. Sends the photos after the last one. */
+  goNext: () => void;
   setError: (message: string) => void;
   setApiConfig: (config: {
     projectId?: string;
@@ -99,18 +112,6 @@ interface VerificationState {
   resetFlow: () => void;
   goBack: () => void;
 }
-
-const stepOrder: VerificationStep[] = [
-  "intro",
-  "doc-select",
-  "id-camera-prep",
-  "id-front",
-  "id-back",
-  "review",
-  "selfie",
-  "submitting",
-  "submitted",
-];
 
 // Module-level abort controller so in-flight fetches and polling are cancelled
 // whenever the user navigates away or a new submission starts.
@@ -126,6 +127,8 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
   livenessImages: [],
   livenessChallenge: null,
   selfieNotice: null,
+  sessionPlan: null,
+  sessionPlanLoading: true,
   submittedAt: null,
   errorMessage: null,
   errorDebug: null,
@@ -190,6 +193,26 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
 
   setSelfieNotice: (notice) => set({ selfieNotice: notice }),
 
+  setSessionPlan: (plan) => {
+    set({ sessionPlan: plan });
+    // The server's document type wins over the one in the link.
+    if (plan?.documentType) {
+      set({ lockedDocumentType: plan.documentType, documentType: plan.documentType });
+    }
+  },
+
+  setSessionPlanLoading: (loading) => set({ sessionPlanLoading: loading }),
+
+  goNext: () => {
+    const { currentStep, sessionPlan, documentType } = get();
+    const next = nextStep(currentStep, sessionPlan, documentType);
+    if (next === "submitting") {
+      void get().submitVerification();
+    } else if (next) {
+      set({ currentStep: next });
+    }
+  },
+
   setError: (message) =>
     set({ errorMessage: message, errorDebug: null, currentStep: "error", isSubmitting: false }),
 
@@ -248,13 +271,21 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
         const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
         const projectId = auth.projectId;
 
-        if (!state.frontImage || !state.selfieImage) {
-          throw new Error("Captured images are missing — front document and selfie are required");
+        const plan = state.sessionPlan;
+        if (needsId(plan) && !state.frontImage) {
+          throw new Error("The photo of your ID is missing. Go back and take it again.");
+        }
+        if (needsBack(plan, state.documentType) && !state.backImage) {
+          throw new Error("The photo of the back of your ID is missing. Go back and take it again.");
+        }
+        if (needsSelfie(plan) && !state.selfieImage) {
+          throw new Error("Your selfie is missing. Go back and take it again.");
         }
 
-        const backendDocType = toBackendDocumentType(
-          state.lockedDocumentType ?? state.documentType ?? "national_id",
-        );
+        // A liveness-only session reads no ID, so it has no document type.
+        const backendDocType = needsId(plan)
+          ? toBackendDocumentType(state.lockedDocumentType ?? state.documentType ?? "national_id")
+          : null;
         const docId = state.documentId ?? crypto.randomUUID();
 
         // The merchant's server started the session and gave us its token,
@@ -400,6 +431,8 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
       livenessImages: [],
       livenessChallenge: null,
       selfieNotice: null,
+      sessionPlan: null,
+      sessionPlanLoading: true,
       submittedAt: null,
       errorMessage: null,
       errorDebug: null,
@@ -436,7 +469,8 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
       documentId: null,
       backendSessionId: null,
       requestId: null,
-      // Preserve: sessionId, projectId, clientToken, lockedDocumentType
+      // Preserve: sessionId, projectId, clientToken, lockedDocumentType, sessionPlan
+      sessionPlan: s.sessionPlan,
       sessionId: s.sessionId,
       projectId: s.projectId,
       clientToken: s.clientToken,
@@ -445,7 +479,7 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
   },
 
   goBack: () => {
-    const { currentStep, documentType } = get();
+    const { currentStep, documentType, sessionPlan } = get();
 
     // Cannot navigate back from terminal or in-progress states
     if (
@@ -457,14 +491,8 @@ export const useVerificationStore = create<VerificationState>((set, get) => ({
       return;
     }
 
-    const currentIndex = stepOrder.indexOf(currentStep);
-    if (currentIndex > 0) {
-      if (currentStep === "review" && documentType === "passport") {
-        set({ currentStep: "id-front" });
-      } else {
-        set({ currentStep: stepOrder[currentIndex - 1] });
-      }
-    }
+    const previous = previousStep(currentStep, sessionPlan, documentType);
+    if (previous) set({ currentStep: previous });
   },
 }));
 
@@ -476,11 +504,11 @@ function buildFormData(
     livenessImages: string[];
     livenessChallenge: LivenessChallenge | null;
   },
-  backendDocumentType: string,
+  backendDocumentType: string | null,
   documentId: string,
 ) {
   const formData = new FormData();
-  formData.append("document_type", backendDocumentType);
+  if (backendDocumentType) formData.append("document_type", backendDocumentType);
   formData.append("document_id", documentId);
 
   if (state.frontImage) {

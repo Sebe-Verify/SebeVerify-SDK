@@ -10,9 +10,11 @@ import {
   type ServerMove,
 } from "@/lib/hosted-session"
 import { useLiveness } from "./liveness-context"
+import { introOpensCamera, selfieIntroFor } from "@/lib/flow-steps"
+import { SELFIE_TIPS } from "./selfie-tips"
 import { toGrayscale, laplacianVariance, meanBrightness } from "@/lib/image-quality"
 import { circleView, snapshotSize, toCircle } from "@/lib/camera-view"
-import { ArrowRight, Loader2, CheckCircle2, Smile, Eye, ArrowLeft, ArrowRight as ArrowRightIcon, Camera, CameraOff, Glasses, Sun, RotateCcw, ScanFace } from "lucide-react"
+import { ArrowRight, Smile, Eye, ArrowLeft, ArrowRight as ArrowRightIcon, Camera, CameraOff, RotateCcw, ScanFace } from "lucide-react"
 
 // Baseline-capture timings — kept here so the analyze loop and the UI agree
 const BASELINE_HOLD_MS = 800        // how long the face must stay centered before snap
@@ -31,6 +33,15 @@ const QUALITY_FACE_FRAC = 0.6
 const QUALITY_SHARPNESS_MIN = 15
 const QUALITY_BRIGHTNESS_MIN = 60
 const QUALITY_BRIGHTNESS_MAX = 225
+
+// Face-size rule: the eye-corner-to-eye-corner width, measured on the old
+// 16:9 view (lib/camera-view converts other stream shapes to it). 0.16–0.32
+// is roughly 33–66 cm from a typical front camera: a relaxed arm's length,
+// with hair and shoulders in view. (It was 0.22–0.38, about 28–48 cm, which
+// pulled the phone close to the face.) The server needs a face at least
+// 80 px wide; at 66 cm it is still about 180 px.
+const FACE_SIZE_MIN = 0.16
+const FACE_SIZE_MAX = 0.32
 
 type ImageQuality = "ok" | "too_dark" | "too_bright" | "too_blurry"
 
@@ -65,26 +76,22 @@ const CHALLENGE_ICONS: Record<ChallengeType, ReactNode> = {
   turn_head_right: <ArrowRightIcon size={16} className="shrink-0" />,
 }
 
-const SELFIE_TIPS = [
-  { icon: Sun, title: "Face the light", body: "Stand where your face is evenly lit, not with a window behind you." },
-  { icon: Glasses, title: "Show your whole face", body: "Take off glasses, hats or masks." },
-  { icon: ScanFace, title: "Follow the prompts", body: "You'll be asked to smile, blink or turn your head." },
-] as const
-
 /** Short briefing before the camera opens. Explaining the movements up front lowers liveness failures. */
 export function SelfieCapture() {
-  const [ready, setReady] = useState(false)
+  const plan = useVerificationStore((s) => s.sessionPlan)
   const selfieNotice = useVerificationStore((s) => s.selfieNotice)
   const setSelfieNotice = useVerificationStore((s) => s.setSelfieNotice)
+  // Straight to the camera when the intro just showed these tips. A retry
+  // still gets the briefing, because it says why the last try failed.
+  const [ready, setReady] = useState(() => introOpensCamera(plan) && !selfieNotice)
+  const intro = selfieIntroFor(plan)
   if (ready) return <SelfieCamera />
 
   return (
     <div className="flex flex-1 flex-col">
       <div className="flex-1 px-6 pt-4 pb-4">
-        <h1 className="sv-h1 mb-2">Now, a quick selfie</h1>
-        <p className="sv-lede mb-6">
-          We&apos;ll compare it with the photo on your ID. It takes about 20 seconds.
-        </p>
+        <h1 className="sv-h1 mb-2">{intro.title}</h1>
+        <p className="sv-lede mb-6">{intro.lede}</p>
         {selfieNotice && (
           <p className="sv-card mb-6 px-4 py-3 text-[14px] font-medium text-(--sv-ink-2)" role="alert">
             {selfieNotice}
@@ -111,6 +118,7 @@ export function SelfieCapture() {
             </li>
           ))}
         </ul>
+
       </div>
       <div className="sv-actions">
         <button
@@ -152,8 +160,6 @@ function SelfieCamera() {
   const [faceStatus, setFaceStatus] = useState<"none" | "too_far" | "too_close" | "off_center" | "aligned">("none")
   const faceAlignedRef = useRef(false)
   const streamRef = useRef<MediaStream | null>(null)
-  // 1 for a 16:9 stream; 4/3 when the camera gives the full 4:3 sensor (see lib/camera-view).
-  const [previewZoom, setPreviewZoom] = useState(1)
 
   const [imageQuality, setImageQuality] = useState<ImageQuality>("ok")
   const imageQualityRef = useRef<ImageQuality>("ok")
@@ -178,16 +184,21 @@ function SelfieCamera() {
           return
         }
         const stream = await navigator.mediaDevices.getUserMedia({
-          // Ask for the full 4:3 sensor. Held upright, a 16:9 stream crops away
-          // the area beside the face, which the server's anti-spoofing check
-          // needs. The circle zooms in, so the face looks as big as before
-          // (lib/camera-view). A camera that only gives 16:9 works as before.
+          // Ask for the whole 4:3 sensor. Held upright, a 16:9 stream crops a
+          // quarter off the sides, so the face looks closer and the server's
+          // anti-spoofing check loses the area beside it. Sizes are in the
+          // sensor's landscape sense; the browser turns the picture upright.
+          // 1440x1080 is a whole-sensor size on most phones. (1920x1440 scored
+          // the same as the cropped 1920x1080, so some phones took the crop.)
+          // resizeMode "none" stops Chrome cutting a 4:3 picture out of a
+          // 16:9 one. A camera that only gives 16:9 still works.
           video: {
             facingMode: "user",
-            width: { ideal: 1920 },
-            height: { ideal: 1440 },
+            width: { ideal: 1440 },
+            height: { ideal: 1080 },
             aspectRatio: { ideal: 4 / 3 },
-          },
+            resizeMode: { ideal: "none" },
+          } as MediaTrackConstraints,
           audio: false,
         })
         if (attempt !== cameraAttemptRef.current) { stream.getTracks().forEach(t => t.stop()); return }
@@ -279,12 +290,6 @@ function SelfieCamera() {
     await submitVerification()
   }
 
-  const updatePreviewZoom = useCallback(() => {
-    const video = videoRef.current
-    if (!video) return
-    setPreviewZoom(circleView(video.videoWidth, video.videoHeight).zoom)
-  }, [])
-
   const captureSnapshot = useCallback((highQuality: boolean): string | null => {
     const video = videoRef.current
     const canvas = canvasRef.current
@@ -321,7 +326,7 @@ function SelfieCamera() {
     if (!ctx) return
 
     // Draw the same square the user sees in the circle.
-    const { side, sx, sy } = circleView(video.videoWidth, video.videoHeight)
+    const { side, sx, sy, faceScale } = circleView(video.videoWidth, video.videoHeight)
     if (side <= 0) return
     try {
       ctx.drawImage(video, sx, sy, side, side, 0, 0, QUALITY_CANVAS_SIZE, QUALITY_CANVAS_SIZE)
@@ -331,7 +336,8 @@ function SelfieCamera() {
     const pixels = ctx.getImageData(0, 0, QUALITY_CANVAS_SIZE, QUALITY_CANVAS_SIZE).data
     const gray = toGrayscale(pixels, QUALITY_CANVAS_SIZE, QUALITY_CANVAS_SIZE)
 
-    const margin = Math.round(QUALITY_CANVAS_SIZE * (1 - QUALITY_FACE_FRAC) / 2)
+    // The face covers less of a wider (4:3) circle, so look at a smaller middle part.
+    const margin = Math.round(QUALITY_CANVAS_SIZE * (1 - QUALITY_FACE_FRAC / faceScale) / 2)
     const region = {
       x: margin,
       y: margin,
@@ -394,10 +400,13 @@ function SelfieCamera() {
         const faceCenterX = (faceLeft + faceRight) / 2
         const faceCenterY = (faceTop + faceBottom) / 2
         const faceWidth = faceRight - faceLeft
+        // On the size rule's scale, so the user holds the phone where they
+        // always did; the circle just shows more around the face.
+        const sizeWidth = faceWidth * view.faceScale
         const cx = 0.5, cy = 0.5, r = 0.425
 
         const centered = Math.abs(faceCenterX - cx) < 0.25 && Math.abs(faceCenterY - cy) < 0.28
-        const goodSize = faceWidth > 0.22 && faceWidth < 0.38
+        const goodSize = sizeWidth > FACE_SIZE_MIN && sizeWidth < FACE_SIZE_MAX
         const fullyIn = faceLeft > (cx - r) && faceRight < (cx + r) && faceTop > (cy - r) && faceBottom < (cy + r)
         const aligned = centered && goodSize && fullyIn
 
@@ -405,8 +414,8 @@ function SelfieCamera() {
         faceAlignedRef.current = aligned
 
         if (aligned) setFaceStatus("aligned")
-        else if (faceWidth < 0.22) setFaceStatus("too_far")
-        else if (faceWidth > 0.38) setFaceStatus("too_close")
+        else if (sizeWidth <= FACE_SIZE_MIN) setFaceStatus("too_far")
+        else if (sizeWidth >= FACE_SIZE_MAX) setFaceStatus("too_close")
         else if (!centered) setFaceStatus("off_center")
         else setFaceStatus("none")
       } else {
@@ -513,35 +522,23 @@ function SelfieCamera() {
     : imageQuality === "too_blurry" ? "Hold the camera steady"
     : ""
 
-  // Hint pill text
-  const hintText = (): string => {
-    if (isInitializing) return "Loading face detection…"
+  // The one instruction on screen. The most specific thing the user can fix
+  // comes first: light, distance, then the current move.
+  const instruction = (): string => {
+    if (isInitializing) return "Starting camera…"
     if (mpError) return "Face detection unavailable"
-    if (livenessPassed) return "All checks complete"
+    if (livenessPassed) return "All done"
+    if (baselineJustCaptured) return "Got it"
     if (!faceAligned) {
       if (faceStatus === "too_far") return "Move closer"
       if (faceStatus === "too_close") return "Move back a little"
       if (faceStatus === "off_center") return "Center your face"
       return "Look at the camera"
     }
-    if (baselineJustCaptured) return "Got it — starting checks…"
-    if (!baselineCaptured) return showQualityHint ? qualityHintText : "Hold still…"
+    if (!baselineCaptured) return showQualityHint ? qualityHintText : "Hold still"
     if (currentChallenge) return CHALLENGE_LABELS[currentChallenge]
-    return "Hold still…"
+    return "Hold still"
   }
-
-  // Title shown above circle
-  const titleText = livenessPassed
-    ? "All done!"
-    : baselineJustCaptured
-    ? "Got it!"
-    : showQualityHint
-    ? qualityHintText
-    : faceAligned && !baselineCaptured
-    ? "Hold still…"
-    : faceAligned && currentChallenge
-    ? CHALLENGE_LABELS[currentChallenge]
-    : "Center your face"
 
   const totalSteps = 1 + challenges.length
   const doneSteps = (baselineCaptured ? 1 : 0) + Math.min(completedCount, challenges.length)
@@ -568,30 +565,11 @@ function SelfieCamera() {
     )
   }
 
-  const pillIcon = isInitializing ? (
-    <Loader2 size={15} className="shrink-0 animate-spin text-(--sv-brand)" />
-  ) : livenessPassed || baselineJustCaptured ? (
-    <CheckCircle2 size={15} className="shrink-0 text-(--sv-success)" />
-  ) : faceAligned && !baselineCaptured ? (
-    <Camera size={15} className="shrink-0 text-(--sv-brand)" />
-  ) : baselineCaptured && currentChallenge ? (
-    <span className="text-(--sv-brand)">{CHALLENGE_ICONS[currentChallenge]}</span>
-  ) : null
-
   return (
     <div className="flex flex-1 flex-col">
       {/* Instruction */}
       <div className="px-6 pt-2 pb-2 text-center">
-        <h1 className="sv-h1 mb-1.5 text-[26px]" aria-live="polite">{titleText}</h1>
-        <p className="sv-lede text-[14px]">
-          {livenessPassed
-            ? "Your selfie check is complete."
-            : baselineJustCaptured
-            ? "Next, a few quick movements."
-            : faceAligned && !baselineCaptured
-            ? "Taking a reference photo to match with your ID."
-            : "Position your face inside the circle."}
-        </p>
+        <h1 className="sv-h1 text-[26px]" role="status" aria-live="polite">{instruction()}</h1>
       </div>
 
       {/* Camera circle with progress ring */}
@@ -614,11 +592,9 @@ function SelfieCamera() {
               playsInline
               muted
               aria-hidden
-              onLoadedMetadata={updatePreviewZoom}
-              onResize={updatePreviewZoom}
               className="absolute inset-0 h-full w-full object-cover"
-              // Mirrored, and zoomed to the square the circle shows (lib/camera-view).
-              style={{ transform: `scale(${-previewZoom}, ${previewZoom})` }}
+              // Mirrored. object-cover shows the middle square: the whole short side (lib/camera-view).
+              style={{ transform: "scaleX(-1)" }}
             />
             {/* Face guide — dashed until the face lines up */}
             <div
@@ -656,24 +632,18 @@ function SelfieCamera() {
           )}
         </div>
 
-        {/* Status pill */}
-        <div className="mt-9 flex items-center gap-2 rounded-full border border-(--sv-hairline) bg-(--sv-card) px-4 py-2.5 shadow-sm" role="status" aria-live="polite">
-          {pillIcon}
-          <span className="text-[14px] font-medium text-(--sv-ink-2)">{hintText()}</span>
-        </div>
-
         {mpError && !isInitializing && (
-          <button type="button" onClick={() => void initLivenessEngine()} className="sv-btn sv-btn-ghost mt-2 w-auto text-(--sv-brand)!">
+          <button type="button" onClick={() => void initLivenessEngine()} className="sv-btn sv-btn-ghost mt-8 w-auto text-(--sv-brand)!">
             <RotateCcw size={15} aria-hidden /> Retry face detection
           </button>
         )}
 
-        {/* Check counter */}
         {!livenessPassed && challenges.length > 0 && baselineCaptured && (
-          <p className="mt-3 text-[12.5px] font-medium text-(--sv-ink-3)">
+          <p className="mt-8 text-[13px] font-medium text-(--sv-ink-3)">
             Check {Math.min(completedCount + 1, challenges.length)} of {challenges.length}
           </p>
         )}
+
       </div>
 
       {/* Hidden canvas for snapshots */}
@@ -682,12 +652,12 @@ function SelfieCamera() {
       <div className="sv-actions pb-[max(16px,env(safe-area-inset-bottom))]">
         {livenessPassed ? (
           <button type="button" onClick={() => void handleComplete()} className="sv-btn sv-btn-primary">
-            Submit verification
+            Submit
             <ArrowRight size={18} aria-hidden />
           </button>
         ) : (
           <p className="flex h-13.5 items-center justify-center text-center text-[12.5px] text-(--sv-ink-3)">
-            Your camera feed stays on this device. Only the photos are sent.
+            Your camera feed stays on this device.
           </p>
         )}
       </div>

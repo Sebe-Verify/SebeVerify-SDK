@@ -1,7 +1,7 @@
 "use client"
 
 import { useRef, type KeyboardEvent } from "react"
-import { ArrowRight, Check, Info } from "lucide-react"
+import { ArrowRight, Check } from "lucide-react"
 import { useVerificationStore } from "@/lib/verification-store"
 import type { DocumentType } from "@/lib/verification-store"
 
@@ -10,8 +10,8 @@ const DOCUMENT_TYPES: {
   label: string
   detail: string
 }[] = [
-  { type: "national_id", label: "National ID card", detail: "Front and back · 2 photos" },
-  { type: "passport", label: "Passport", detail: "Photo page · 1 photo" },
+  { type: "national_id", label: "National ID card", detail: "Front and back" },
+  { type: "passport", label: "Passport", detail: "Photo page" },
 ]
 
 function DocArt({ type }: { type: DocumentType }) {
@@ -40,7 +40,7 @@ export function DocumentTypeSelector() {
   const documentType = useVerificationStore((s) => s.documentType)
   const lockedDocumentType = useVerificationStore((s) => s.lockedDocumentType)
   const setDocumentType = useVerificationStore((s) => s.setDocumentType)
-  const setStep = useVerificationStore((s) => s.setStep)
+  const goNext = useVerificationStore((s) => s.goNext)
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([])
 
   // When the merchant's server started the session, the API already fixed the
@@ -52,7 +52,7 @@ export function DocumentTypeSelector() {
 
   const handleContinue = () => {
     setDocumentType(selected)
-    setStep("id-camera-prep")
+    goNext()
   }
 
   // Arrow keys move between options, as in a native radio group
@@ -69,7 +69,7 @@ export function DocumentTypeSelector() {
     <div className="flex flex-1 flex-col">
       <div className="flex-1 px-6 pt-4 pb-4">
         <h1 className="sv-h1 mb-2">Choose your document</h1>
-        <p className="sv-lede mb-6">Use an original document, not a photocopy or a photo of a screen.</p>
+        <p className="sv-lede mb-6">Use the original, not a copy.</p>
 
         <div role="radiogroup" aria-label="Document type" className="flex flex-col gap-3">
           {options.map(({ type, label, detail }, i) => {
@@ -98,11 +98,6 @@ export function DocumentTypeSelector() {
             )
           })}
         </div>
-
-        <p className="mt-5 flex items-start gap-2 text-[13px] leading-snug text-(--sv-ink-3)">
-          <Info size={15} className="mt-px shrink-0" aria-hidden />
-          The name and photo on your document must match the person taking the selfie.
-        </p>
       </div>
 
       <div className="sv-actions">

@@ -11,14 +11,15 @@ import { useVerificationStore } from "@/lib/verification-store"
 export function IdFrontCapture() {
   const documentType = useVerificationStore((s) => s.documentType)
   const setFrontImage = useVerificationStore((s) => s.setFrontImage)
-  const setStep = useVerificationStore((s) => s.setStep)
+  const goNext = useVerificationStore((s) => s.goNext)
   const [capturedImage, setCapturedImage] = useState<string | null>(null)
   const isPassport = documentType === "passport"
 
   const handleCapture = (imageData: string) => {
     if (capturedImage) {
       setFrontImage(imageData)
-      setStep(isPassport ? "review" : "id-back")
+      // The back of the card, or the review when the back isn't needed.
+      goNext()
     } else {
       setCapturedImage(imageData)
     }
@@ -27,7 +28,7 @@ export function IdFrontCapture() {
   return (
     <CameraCapture
       title={isPassport ? "Passport photo page" : "Front of your ID card"}
-      instructions={isPassport ? "Open your passport to the page with your photo." : "Place the side with your photo inside the frame."}
+      instructions={isPassport ? "Open to the page with your photo." : "Photo side up, inside the frame."}
       onCapture={handleCapture}
       onRetake={() => setCapturedImage(null)}
       capturedImage={capturedImage}
@@ -39,13 +40,13 @@ export function IdFrontCapture() {
 
 export function IdBackCapture() {
   const setBackImage = useVerificationStore((s) => s.setBackImage)
-  const setStep = useVerificationStore((s) => s.setStep)
+  const goNext = useVerificationStore((s) => s.goNext)
   const [capturedImage, setCapturedImage] = useState<string | null>(null)
 
   const handleCapture = (imageData: string) => {
     if (capturedImage) {
       setBackImage(imageData)
-      setStep("review")
+      goNext()
     } else {
       setCapturedImage(imageData)
     }
@@ -54,7 +55,7 @@ export function IdBackCapture() {
   return (
     <CameraCapture
       title="Back of your ID card"
-      instructions="Turn your card over. Make sure any barcode is fully visible."
+      instructions="Turn your card over."
       onCapture={handleCapture}
       onRetake={() => setCapturedImage(null)}
       capturedImage={capturedImage}

@@ -4,13 +4,13 @@ import { Camera, Layers, Sun, ScanLine } from "lucide-react"
 import { useVerificationStore } from "@/lib/verification-store"
 
 const TIPS = [
-  { icon: Layers, title: "Use a plain, dark surface", body: "Lay your document flat so the edges stand out." },
-  { icon: Sun, title: "Find even light", body: "Avoid glare from lamps and shadows from your hand." },
-  { icon: ScanLine, title: "Fit all four corners", body: "Then tap the button to take the photo." },
+  { icon: Layers, title: "Plain, dark surface", body: "So the edges stand out." },
+  { icon: Sun, title: "Even light", body: "No glare or shadows." },
+  { icon: ScanLine, title: "All four corners", body: "Inside the frame." },
 ] as const
 
 export function CameraAccessScreen() {
-  const setStep = useVerificationStore((s) => s.setStep)
+  const goNext = useVerificationStore((s) => s.goNext)
   const documentType = useVerificationStore((s) => s.documentType)
   const isPassport = documentType === "passport"
 
@@ -21,9 +21,7 @@ export function CameraAccessScreen() {
           {isPassport ? "Photograph your passport" : "Photograph your ID card"}
         </h1>
         <p className="sv-lede mb-6">
-          {isPassport
-            ? "Open it to the page with your photo. A few tips for a clear picture:"
-            : "We'll take the front first, then the back. A few tips for a clear picture:"}
+          {isPassport ? "Open it to the photo page." : "Front first, then the back."}
         </p>
 
         <DocGuideArt isPassport={isPassport} />
@@ -44,12 +42,12 @@ export function CameraAccessScreen() {
       </div>
 
       <div className="sv-actions">
-        <button type="button" onClick={() => setStep("id-front")} className="sv-btn sv-btn-primary">
+        <button type="button" onClick={goNext} className="sv-btn sv-btn-primary">
           <Camera size={18} aria-hidden />
           Open camera
         </button>
         <p className="text-center text-[12px] text-(--sv-ink-3)">
-          Your browser will ask for camera access. Tap <strong className="font-semibold">Allow</strong>.
+          Tap <strong className="font-semibold">Allow</strong> when asked for the camera.
         </p>
       </div>
     </div>

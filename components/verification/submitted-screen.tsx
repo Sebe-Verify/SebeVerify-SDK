@@ -12,8 +12,6 @@ export function SubmittedScreen({ onComplete, returnUrl }: SubmittedScreenProps)
   const submittedAt = useVerificationStore((s) => s.submittedAt)
   const backendSessionId = useVerificationStore((s) => s.backendSessionId)
   const sessionId = useVerificationStore((s) => s.sessionId)
-  const documentType = useVerificationStore((s) => s.documentType)
-
   // verify-page-client redirects automatically when there is a returnUrl and a backend session
   const autoRedirecting = !!returnUrl && !!backendSessionId
   const reference = backendSessionId || sessionId
@@ -41,24 +39,10 @@ export function SubmittedScreen({ onComplete, returnUrl }: SubmittedScreenProps)
         </span>
 
         <h1 className="sv-h1 mb-2">You&apos;re all set</h1>
-        <p className="sv-lede mb-8 max-w-xs">
-          We&apos;ve received your details and are reviewing them now. You&apos;ll be notified once it&apos;s done.
-        </p>
+        <p className="sv-lede mb-8 max-w-xs">We have your photos and are checking them now.</p>
 
         <dl className="sv-card w-full max-w-sm divide-y divide-(--sv-hairline-2) text-left text-[14px]">
-          <Row label="Status">
-            <span className="inline-flex items-center gap-2 font-semibold">
-              <span className="relative flex h-2 w-2" aria-hidden>
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-(--sv-warning) opacity-60" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-(--sv-warning)" />
-              </span>
-              In review
-            </span>
-          </Row>
-          {documentType && (
-            <Row label="Document">{documentType === "passport" ? "Passport" : "National ID card"}</Row>
-          )}
-          <Row label="Submitted">{submittedLabel}</Row>
+          <Row label="Sent">{submittedLabel}</Row>
           {reference && (
             <Row label="Reference">
               <span className="font-mono text-[12.5px]" title={reference}>
@@ -67,6 +51,7 @@ export function SubmittedScreen({ onComplete, returnUrl }: SubmittedScreenProps)
             </Row>
           )}
         </dl>
+
       </div>
 
       <div className="sv-actions">

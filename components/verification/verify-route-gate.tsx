@@ -9,6 +9,7 @@ import {
   type SessionProgress,
 } from "@/lib/hosted-session"
 import { useVerificationStore } from "@/lib/verification-store"
+import { handoffFor } from "@/lib/flow-steps"
 
 const MOBILE_UA =
   /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|CriOS|FxiOS|EdgiOS/i
@@ -26,11 +27,8 @@ type VerifyRouteGateProps = {
 /** How often the laptop asks whether the phone is done. */
 const POLL_MS = 3000
 
-const STEPS = [
-  { icon: Smartphone, text: "Scan the code with your phone's camera" },
-  { icon: IdCard, text: "Take photos of your ID document" },
-  { icon: ScanFace, text: "Finish with a quick selfie check" },
-] as const
+const STEP_ICONS = { scan: Smartphone, id: IdCard, selfie: ScanFace } as const
+
 
 /**
  * Desktop vs phone is refined on the client. Server hint avoids a blank loading state on mobile.
@@ -119,6 +117,10 @@ function DesktopHandoff({
 }) {
   const [copied, setCopied] = useState(false)
   const progress = usePhoneProgress()
+  // Only the steps this session has: a liveness check never mentions an ID.
+  // Until they are known, grey bars instead of a guess that then changes.
+  const handoff = handoffFor(useVerificationStore((s) => s.sessionPlan))
+  const planLoading = useVerificationStore((s) => s.sessionPlanLoading)
   const submitted = progress?.submitted === true
   const expired = !submitted && progress?.sessionStatus === "EXPIRED"
 
@@ -146,30 +148,39 @@ function DesktopHandoff({
             <span className="text-[15px] font-semibold tracking-tight">SebeVerify</span>
           </div>
 
-          <p className="sv-eyebrow mb-3">Identity verification</p>
           <h1 className="sv-h1 mb-3 md:text-[32px]">Continue on your phone</h1>
-          <p className="sv-lede mb-8 max-w-sm">
-            Your phone&apos;s camera takes much sharper photos of your ID, which helps your check go through the first time.
-          </p>
+          {planLoading ? (
+            <div className="space-y-4" aria-busy="true">
+              <div className="mb-8 h-4 w-3/4 animate-pulse rounded-md bg-(--sv-paper-2)" />
+              {[0, 1].map((i) => (
+                <div key={i} className="flex items-center gap-3.5">
+                  <div className="h-10 w-10 animate-pulse rounded-xl bg-(--sv-paper-2)" />
+                  <div className="h-4 w-48 animate-pulse rounded-md bg-(--sv-paper-2)" />
+                </div>
+              ))}
+            </div>
+          ) : (
+          <>
+          <p className="sv-lede mb-8 max-w-sm">{handoff.lede}</p>
 
           <ol className="space-y-4">
-            {STEPS.map(({ icon: Icon, text }, i) => (
-              <li key={text} className="flex items-center gap-3.5">
-                <span className="sv-icon-tile relative">
-                  <Icon size={19} aria-hidden />
-                  <span className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-(--sv-ink) font-mono text-[10.5px] font-semibold text-white">
-                    {i + 1}
+            {handoff.steps.map(({ kind, text }, i) => {
+              const Icon = STEP_ICONS[kind]
+              return (
+                <li key={text} className="flex items-center gap-3.5">
+                  <span className="sv-icon-tile relative">
+                    <Icon size={19} aria-hidden />
+                    <span className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-(--sv-brand) font-mono text-[10.5px] font-semibold text-white">
+                      {i + 1}
+                    </span>
                   </span>
-                </span>
-                <span className="text-[15px] text-(--sv-ink-2)">{text}</span>
-              </li>
-            ))}
+                  <span className="text-[15px] text-(--sv-ink-2)">{text}</span>
+                </li>
+              )
+            })}
           </ol>
-
-          <p className="mt-auto flex items-center gap-1.5 pt-10 text-[12.5px] text-(--sv-ink-3)">
-            <Lock size={13} aria-hidden />
-            Your photos are sent over an encrypted connection.
-          </p>
+          </>
+          )}
         </section>
 
         {submitted || expired ? (
@@ -192,13 +203,13 @@ function DesktopHandoff({
           </div>
 
           <p className="mt-6 text-[15px] font-semibold">Scan with your phone camera</p>
-          <p className="mt-1 text-[13px] text-(--sv-ink-3)">No app needed. Works on iPhone and Android.</p>
+          <p className="mt-1 text-[13px] text-(--sv-ink-3)">No app needed.</p>
 
           {verifyPageUrl && (
             <div className="mt-7 w-full max-w-xs">
               <div className="mb-3 flex items-center gap-3 text-[12px] text-(--sv-ink-3)">
                 <span className="h-px flex-1 bg-(--sv-hairline)" />
-                or open the link on your phone
+                or copy the link
                 <span className="h-px flex-1 bg-(--sv-hairline)" />
               </div>
               <button type="button" onClick={() => void copyLink()} className="sv-btn sv-btn-secondary h-11 text-[14px]">
@@ -230,7 +241,7 @@ function PhoneOutcome({ submitted }: { submitted: boolean }) {
           </span>
           <p className="text-[17px] font-semibold">Done on your phone</p>
           <p className="mt-1.5 max-w-xs text-[13.5px] text-(--sv-ink-3)">
-            We have your photos and are checking them now. You can close this tab.
+            We have your photos. You can close this tab.
           </p>
         </>
       ) : (
@@ -240,7 +251,7 @@ function PhoneOutcome({ submitted }: { submitted: boolean }) {
           </span>
           <p className="text-[17px] font-semibold">This link has expired</p>
           <p className="mt-1.5 max-w-xs text-[13.5px] text-(--sv-ink-3)">
-            Go back to the site you came from and start the check again.
+            Go back to the site you came from and start again.
           </p>
         </>
       )}

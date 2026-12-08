@@ -3,15 +3,23 @@
  *
  * Phone sensors are 4:3. A 16:9 stream held upright crops away a quarter of
  * the sensor's width: the area beside the face. The anti-spoofing model on
- * the server needs that area. So the page asks for 4:3 and saves the whole
- * frame, but zooms the circle so the face looks as big as it did with 16:9.
- * The user holds the phone where they always did; only the saved photo is
- * wider.
+ * the server needs that area, so the page asks for 4:3 and saves the whole
+ * frame.
+ *
+ * The circle shows the largest square in the middle of the frame: the whole
+ * short side, with no extra zoom. (It used to zoom a 4:3 stream in to look
+ * like 16:9, which made the face fill too much of the circle.)
+ *
+ * The face-size rule ("move closer" / "move back") is measured on a 16:9
+ * view. `faceScale` converts a width measured in the circle to that view, so
+ * the rule asks for the same distance from the phone whatever the stream's
+ * shape. On a 4:3 stream the face just looks smaller in the circle, with more
+ * room around it.
  *
  * Kept free of React so it can be unit tested with plain Node.
  */
 
-/** The circle shows a square this fraction of the frame's long side: 9/16, what 16:9 showed. */
+/** The face-size rule's view: a square this fraction of the frame's long side (what 16:9 showed). */
 export const CIRCLE_VIEW_OF_LONG_SIDE = 9 / 16
 
 export type CircleView = {
@@ -21,22 +29,23 @@ export type CircleView = {
   sx: number
   sy: number
   /**
-   * How much to zoom a square `object-fit: cover` preview so it shows only
-   * that square. 1 for a 16:9 stream (no change), 4/3 for a 4:3 stream.
+   * Multiply a width measured in the circle (0-1) by this before comparing it
+   * with the face-size limits. 1 for a 16:9 stream, 4/3 for a 4:3 stream.
    */
-  zoom: number
+  faceScale: number
 }
 
 export function circleView(videoWidth: number, videoHeight: number): CircleView {
   const short = Math.min(videoWidth, videoHeight)
   const long = Math.max(videoWidth, videoHeight)
-  if (short <= 0) return { side: 0, sx: 0, sy: 0, zoom: 1 }
-  const side = Math.min(short, long * CIRCLE_VIEW_OF_LONG_SIDE)
+  if (short <= 0) return { side: 0, sx: 0, sy: 0, faceScale: 1 }
+  const side = short
+  const sizeRuleSide = Math.min(short, long * CIRCLE_VIEW_OF_LONG_SIDE)
   return {
     side,
     sx: (videoWidth - side) / 2,
     sy: (videoHeight - side) / 2,
-    zoom: short / side,
+    faceScale: side / sizeRuleSide,
   }
 }
 
