@@ -10,6 +10,7 @@ import {
 } from "@/lib/hosted-session"
 import { useVerificationStore } from "@/lib/verification-store"
 import { handoffFor } from "@/lib/flow-steps"
+import { LogoMark } from "@/components/logo-mark"
 
 const MOBILE_UA =
   /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|CriOS|FxiOS|EdgiOS/i
@@ -144,7 +145,7 @@ function DesktopHandoff({
         {/* Explanation */}
         <section className="flex flex-col p-8 md:p-11">
           <div className="mb-10 flex items-center gap-2.5">
-            <img src="/icon.svg" alt="" className="h-8 w-8" />
+            <LogoMark className="h-5 text-[#0042FD]" />
             <span className="text-[15px] font-semibold tracking-tight">SebeVerify</span>
           </div>
 
