@@ -15,9 +15,9 @@ export function SubmittingScreen() {
         </div>
       </div>
 
-      <h1 className="sv-h2 mb-2">Sending your photos securely</h1>
+      <h1 className="sv-h2 mb-2">Sending your photos</h1>
       <p className="sv-lede max-w-xs" role="status">
-        This usually takes a few seconds. Please keep this page open.
+        This takes a few seconds. Keep this page open.
       </p>
     </div>
   )

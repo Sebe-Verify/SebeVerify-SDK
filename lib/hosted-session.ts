@@ -145,3 +145,150 @@ export function parseSessionProgress(body: unknown): SessionProgress | null {
   }
   return { submitted, sessionStatus: session_status };
 }
+
+/** Face moves the server can ask for (SERVER_LIVENESS_PLAN.md §5). */
+export type ServerMove = "turn_left" | "turn_right" | "blink" | "smile";
+
+const SERVER_MOVES: readonly ServerMove[] = ["turn_left", "turn_right", "blink", "smile"];
+
+/**
+ * Moves the server picked for one selfie. The page shows them in this order,
+ * takes one photo per move and sends `id` with the upload. The server checks
+ * the photos against the moves; the browser only coaches.
+ */
+export type LivenessChallenge = {
+  id: string;
+  moves: ServerMove[];
+  expiresAt: string;
+};
+
+/** The request that asks the API for a liveness challenge. Null in mock mode. */
+export function livenessChallengeRequest(
+  backendUrl: string,
+  auth: HostedAuth,
+): { url: string; headers: Record<string, string> } | null {
+  if (auth.kind !== "session-token") return null;
+  const base = backendUrl.replace(/\/+$/, "");
+  return {
+    url: `${base}/projects/${encodeURIComponent(auth.projectId)}/verification/session/liveness-challenge`,
+    headers: uploadAuthHeaders(auth),
+  };
+}
+
+/** Reads the API's answer. Null when it is not the shape we expect. */
+export function parseLivenessChallenge(body: unknown): LivenessChallenge | null {
+  if (!body || typeof body !== "object") return null;
+  const { challenge_id, moves, expires_at } = body as Record<string, unknown>;
+  if (typeof challenge_id !== "string" || !challenge_id) return null;
+  if (typeof expires_at !== "string") return null;
+  if (!Array.isArray(moves) || moves.length === 0) return null;
+  if (!moves.every((m): m is ServerMove => SERVER_MOVES.includes(m as ServerMove))) return null;
+  return { id: challenge_id, moves, expiresAt: expires_at };
+}
+
+/**
+ * True when the upload was refused because of the liveness challenge
+ * (expired, already used, replaced, or missing). The fix is to redo the
+ * selfie with a new challenge, not to send the same photos again.
+ * Matches the API's messages in services/liveness_challenge.py.
+ */
+export function isLivenessChallengeError(status: number, detail: string): boolean {
+  if (![400, 409, 410].includes(status)) return false;
+  const text = detail.toLowerCase();
+  return text.includes("liveness challenge") || text.includes("one liveness photo per move");
+}
+
+/** Files the upload must contain (the API's `required_inputs`). */
+export interface RequiredInputs {
+  documentImage: boolean;
+  documentImageBack: boolean;
+  personImage: boolean;
+  livenessImagesMin: number;
+}
+
+/**
+ * What this session asks of the user, from GET .../verification/session.
+ * The server fixes the checks when the merchant starts the session; the
+ * page only follows them, so editing the page can't skip a check.
+ */
+export interface SessionPlan {
+  /** document_ocr, face_match, liveness. */
+  checks: string[];
+  /** id_extraction, face_verification, full_kyc, liveness, or null. */
+  bundle: string | null;
+  /** Null when no check reads an ID (liveness only), or not fixed yet (mock). */
+  documentType: UiDocumentType | null;
+  requiredInputs: RequiredInputs;
+}
+
+/** GET request for the session's plan. Null in mock mode. */
+export function sessionPlanRequest(
+  backendUrl: string,
+  auth: HostedAuth,
+): { url: string; headers: Record<string, string> } | null {
+  if (auth.kind !== "session-token") return null;
+  const base = backendUrl.replace(/\/+$/, "");
+  return {
+    url: `${base}/projects/${encodeURIComponent(auth.projectId)}/verification/session`,
+    headers: uploadAuthHeaders(auth),
+  };
+}
+
+const KNOWN_CHECKS = ["document_ocr", "face_match", "liveness"];
+
+/** Reads the API's answer. Null when it is not the shape we expect. */
+export function parseSessionPlan(body: unknown): SessionPlan | null {
+  if (!body || typeof body !== "object") return null;
+  const { checks, bundle, document_type, required_inputs } = body as Record<string, unknown>;
+  if (!Array.isArray(checks) || checks.length === 0) return null;
+  if (!checks.every((c) => typeof c === "string" && KNOWN_CHECKS.includes(c))) return null;
+  if (!required_inputs || typeof required_inputs !== "object") return null;
+  const r = required_inputs as Record<string, unknown>;
+  if (
+    typeof r.document_image !== "boolean" ||
+    typeof r.document_image_back !== "boolean" ||
+    typeof r.person_image !== "boolean" ||
+    typeof r.liveness_images_min !== "number"
+  ) {
+    return null;
+  }
+  return {
+    checks: checks as string[],
+    bundle: typeof bundle === "string" ? bundle : null,
+    documentType: typeof document_type === "string" ? parseDocumentType(document_type) : null,
+    requiredInputs: {
+      documentImage: r.document_image,
+      documentImageBack: r.document_image_back,
+      personImage: r.person_image,
+      livenessImagesMin: r.liveness_images_min,
+    },
+  };
+}
+
+/**
+ * Mock mode only (local development): a plan from `?checks=liveness` or
+ * `?checks=document_ocr,face_match,liveness`, so each product's steps can
+ * be tried without a server. Null when the param is missing or wrong.
+ * The document type is picked by the user later, so the back of the card
+ * is decided then (see needsBack in flow-steps.ts).
+ */
+export function mockSessionPlan(checksParam: string | null | undefined): SessionPlan | null {
+  const checks = (checksParam ?? "")
+    .split(",")
+    .map((c) => c.trim())
+    .filter(Boolean);
+  if (checks.length === 0 || !checks.every((c) => KNOWN_CHECKS.includes(c))) return null;
+  const has = (c: string) => checks.includes(c);
+  const ordered = KNOWN_CHECKS.filter(has);
+  return {
+    checks: ordered,
+    bundle: null,
+    documentType: null,
+    requiredInputs: {
+      documentImage: has("document_ocr") || has("face_match"),
+      documentImageBack: false,
+      personImage: has("face_match") || has("liveness"),
+      livenessImagesMin: has("liveness") ? 3 : 0,
+    },
+  };
+}

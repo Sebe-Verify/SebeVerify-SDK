@@ -3,23 +3,11 @@
 import { ArrowLeft, X } from "lucide-react"
 import { useVerificationStore } from "@/lib/verification-store"
 import type { VerificationStep } from "@/lib/verification-store"
+import { groupOf, stepGroups } from "@/lib/flow-steps"
 
 interface StepHeaderProps {
   /** Opens the "leave verification?" sheet. Omit to hide the close button. */
   onRequestClose?: () => void
-}
-
-const STEP_NAMES = ["ID", "Selfie", "Send"] as const
-
-/** Which of the three steps (ID, selfie, submit) each screen belongs to. */
-const STEP_NUMBER: Partial<Record<VerificationStep, number>> = {
-  "doc-select": 1,
-  "id-camera-prep": 1,
-  "id-front": 1,
-  "id-back": 1,
-  review: 1,
-  selfie: 2,
-  submitting: 3,
 }
 
 const NO_BACK: VerificationStep[] = ["intro", "submitting", "submitted", "error", "invalid-link"]
@@ -28,8 +16,12 @@ const NO_CLOSE: VerificationStep[] = ["submitting", "submitted"]
 export function StepHeader({ onRequestClose }: StepHeaderProps) {
   const currentStep = useVerificationStore((s) => s.currentStep)
   const goBack = useVerificationStore((s) => s.goBack)
+  const plan = useVerificationStore((s) => s.sessionPlan)
 
-  const stepNumber = STEP_NUMBER[currentStep]
+  // Only the parts this session has: a liveness check shows Selfie and Send.
+  const stepNames = stepGroups(plan)
+  const group = groupOf(currentStep)
+  const stepNumber = group ? stepNames.indexOf(group) + 1 : 0
   const canGoBack = !NO_BACK.includes(currentStep)
   const canClose = !!onRequestClose && !NO_CLOSE.includes(currentStep)
 
@@ -45,12 +37,12 @@ export function StepHeader({ onRequestClose }: StepHeaderProps) {
 
       {stepNumber ? (
         <ol className="sv-crumbs" aria-label="Verification steps">
-          {STEP_NAMES.map((name, i) => {
+          {stepNames.map((name, i) => {
             const current = i + 1 === stepNumber
             return (
               <li key={name} aria-current={current ? "step" : undefined}>
                 {name}
-                {current && <span className="sv-sr-only">, step {i + 1} of {STEP_NAMES.length}</span>}
+                {current && <span className="sv-sr-only">, step {i + 1} of {stepNames.length}</span>}
               </li>
             )
           })}

@@ -4,9 +4,9 @@ import { AlertTriangle, RefreshCw, WifiOff } from "lucide-react"
 import { useVerificationStore } from "@/lib/verification-store"
 
 const TIPS = [
-  "Move to a place with a stronger signal or Wi‑Fi",
-  "Start over and retake any blurry photos",
-  "Make sure your document is valid and not expired",
+  "Move to a stronger signal or Wi‑Fi",
+  "Retake any blurry photos",
+  "Check your document hasn't expired",
 ]
 
 interface ErrorScreenProps {
@@ -28,11 +28,11 @@ export function ErrorScreen({ onClose }: ErrorScreenProps) {
           {offline ? <WifiOff size={28} strokeWidth={2} /> : <AlertTriangle size={28} strokeWidth={2} />}
         </span>
 
-        <h1 className="sv-h1 mb-2">{offline ? "You're offline" : "We couldn't submit your verification"}</h1>
+        <h1 className="sv-h1 mb-2">{offline ? "You're offline" : "We couldn't send your photos"}</h1>
         <p className="sv-lede mb-7 max-w-sm" role="alert">
           {offline
-            ? "Check your internet connection, then try again. Your photos are still on this device."
-            : errorMessage || "Something went wrong on our side. Your photos are still on this device, so you can try again."}
+            ? "Check your connection, then try again. Your photos are still here."
+            : errorMessage || "Something went wrong. Your photos are still here, so you can try again."}
         </p>
 
         <div className="sv-card w-full max-w-sm p-4 text-left">

@@ -21,8 +21,7 @@ export function InvalidLinkScreen({ onClose }: InvalidLinkScreenProps) {
 
         <h1 className="sv-h1 mb-2">This link doesn&apos;t work</h1>
         <p className="sv-lede max-w-sm" role="alert">
-          The verification link is missing some details, so we can&apos;t check your ID with it. Go
-          back to the site that sent you here and start the verification again.
+          It&apos;s missing some details. Go back to the site that sent you here and start again.
         </p>
       </div>
 

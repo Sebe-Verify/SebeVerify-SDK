@@ -49,7 +49,7 @@ export function ExitSheet({ onStay, onLeave }: ExitSheetProps) {
         <div className="sv-sheet-handle" aria-hidden />
         <h2 id="sv-exit-title" className="sv-h2 mb-2">Leave verification?</h2>
         <p id="sv-exit-desc" className="sv-lede mb-6">
-          Your progress won&apos;t be saved. You&apos;ll need to start again from the beginning.
+          Your progress won&apos;t be saved. You&apos;ll need to start again.
         </p>
         <div className="flex flex-col gap-2">
           <button ref={stayRef} type="button" onClick={onStay} className="sv-btn sv-btn-primary">

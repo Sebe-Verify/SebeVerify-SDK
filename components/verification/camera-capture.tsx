@@ -20,7 +20,8 @@ interface CameraCaptureProps {
   /** Heading above the viewfinder, e.g. "Front of your ID card" */
   title: string
   /** One-line instruction under the heading */
-  instructions: ReactNode
+  /** Optional line under the title. */
+  instructions?: ReactNode
   overlayType?: "document" | "selfie"
   documentAspectRatio?: number
   videoRef?: React.RefObject<HTMLVideoElement | null>
@@ -247,7 +248,7 @@ export function CameraCapture({
   const guide: { text: string; tone: "neutral" | "success" | "warning" } = !isReady
     ? { text: "Starting camera…", tone: "neutral" }
     : isDocumentDetected
-    ? { text: "Looks good. Tap to take the photo", tone: "success" }
+    ? { text: "Looks good. Take the photo", tone: "success" }
     : lightingIssue === "too_dark"
     ? { text: "Move to a brighter spot", tone: "warning" }
     : { text: "Fit the document inside the frame", tone: "neutral" }
@@ -259,10 +260,10 @@ export function CameraCapture({
     <div className="flex flex-1 flex-col">
       {/* Heading */}
       <div className="px-6 pt-2 pb-5 text-center">
-        <h1 className="sv-h2 mb-1.5">{capturedImage ? "Is your photo clear?" : title}</h1>
-        <p className="sv-lede text-[14px]">
-          {capturedImage ? "Check that all the details are sharp and readable." : instructions}
-        </p>
+        <h1 className="sv-h2">{capturedImage ? "Is your photo clear?" : title}</h1>
+        {!capturedImage && instructions && (
+          <p className="sv-lede mt-1.5 text-[14px]">{instructions}</p>
+        )}
       </div>
 
       {/* Viewfinder — its box keeps the document's aspect ratio, which the detection
@@ -373,8 +374,8 @@ export function CameraCapture({
                   <SwitchCamera size={20} />
                 </button>
               </div>
-              <p className="mt-4 min-h-9 text-center text-[12.5px] leading-snug text-(--sv-cam-text-2)">
-                Line up the document, then tap the button to take the photo.
+              <p className="mt-4 text-center text-[12.5px] leading-snug text-(--sv-cam-text-2)">
+                Tap the button to take the photo.
               </p>
             </>
           )}
